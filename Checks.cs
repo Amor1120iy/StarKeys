@@ -1,6 +1,30 @@
 using System.Drawing;
 using NAudio.Wave;
 static class Checks {
+ static void CheckControls(Studio ui,System.Windows.FrameworkElement content,List<string> log){
+   var w=ui.Library.Items.Count;
+   for(int i=1;i<=18;i++)ui.Library.Items.Add(Duet.Reference with{Name=$"示例曲谱 {i:00} · 一段长标题用于测试"});
+   ui.Mode.SelectedIndex=2;ui.Speed.SelectedIndex=3;
+   ui.AutoArrange.IsChecked=false;ui.Mix.IsChecked=false;
+   ui.Sheet.SelectedIndex=3;
+   foreach(var (width,height) in new[]{(1044,670),(1152,722)}){
+     content.Measure(new System.Windows.Size(width,height));
+     content.Arrange(new System.Windows.Rect(0,0,width,height));
+     content.UpdateLayout();
+     if(ui.Track.SelectedIndex!=1||ui.Pads.Children.Count!=7||ui.Sheet.ActualHeight<60||ui.History.ActualHeight<28)
+       throw new Exception("layout clipped");
+     var surface=new System.Windows.Media.Imaging.RenderTargetBitmap(width,height,96,96,System.Windows.Media.PixelFormats.Pbgra32);
+     surface.Render(content);
+     var image=new System.Windows.Media.Imaging.PngBitmapEncoder();
+     image.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(surface));
+     using var stream=File.Create($"layout-{width}.png");image.Save(stream);
+     log.Add($"Layout {width}x{height}: preview {ui.Sheet.ActualHeight}, row {ui.Sheet.Tag}, log {ui.History.ActualHeight}");
+   }
+   while(ui.Library.Items.Count>w)ui.Library.Items.RemoveAt(w);
+   ui.Mode.SelectedIndex=0;ui.Track.SelectedIndex=0;ui.Speed.SelectedIndex=2;
+   ui.AutoArrange.IsChecked=true;ui.Mix.IsChecked=true;
+   content.Measure(new System.Windows.Size(1160,754));content.Arrange(new System.Windows.Rect(0,0,1160,754));content.UpdateLayout();
+ }
  public static void Run(string[] args){
    var log=new List<string>();
    try{
@@ -17,6 +41,7 @@ static class Checks {
      var content=(System.Windows.FrameworkElement)ui.Content;content.Measure(new System.Windows.Size(1160,754));content.Arrange(new System.Windows.Rect(0,0,1160,754));content.UpdateLayout();bmp.Render(content);
      var encoder=new System.Windows.Media.Imaging.PngBitmapEncoder();encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
      using(var file=File.Create("preview.png"))encoder.Save(file);
+     CheckControls(ui,content,log);
      if(Studio.MusicFiles([@"C:\demo\a.FLAC",@"C:\demo\A.flac",@"D:\music\b.mp3",@"D:\docs\x.txt",@"D:\music\c.mp4"]).Length!=3)throw new Exception("drop filtering");
      var sample=new Song("茶太 · 团子大家族（全曲 100拍）",[new(0,400,0)],[new(0,400,0)]);
      if(File.Exists(sample.Name+".json"))sample=System.Text.Json.JsonSerializer.Deserialize<Song>(File.ReadAllText(sample.Name+".json"))!;
@@ -133,14 +158,3 @@ static class Checks {
    File.WriteAllLines("checks.log",log);
  }
 }
-
-
-
-
-
-
-
-
-
-
-

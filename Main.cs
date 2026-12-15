@@ -81,49 +81,71 @@ public partial class Studio:Window {
      }catch{Say("曲谱读取失败 "+Path.GetFileName(path));}
    }catch(Exception e){Say(e.Message);}
    Library.SelectedIndex=0;Refresh(this,new());
-   Say(DesktopLaunch.Elevated()?"管理员窗口 · 建议用普通权限启动":"星奏 1.7.1 · 普通窗口 · 可拖入音乐");
+   Say(DesktopLaunch.Elevated()?"管理员窗口 · 建议用普通权限启动":"星奏 1.8 · 可拖入音乐");
  }
  void Say(string s){
    try{File.AppendAllText(Path.Combine(dir,"run.log"),$"{DateTime.Now:MM-dd HH:mm:ss} {s}\n");}catch{}
-   Log.Text=s;History.Items.Insert(0,$"{DateTime.Now:HH:mm:ss}    {s}");
+   Log.Text=s;History.Items.Insert(0,new { Time=DateTime.Now.ToString("HH:mm:ss"), Message=s });
    if(History.Items.Count>80)History.Items.RemoveAt(80);
  }
  void Refresh(object sender,RoutedEventArgs e){
    var list=Stage.Windows();Targets.ItemsSource=list;
    Targets.SelectedIndex=list.Count>0?0:-1;
    if(Targets.SelectedItem is Target game && Access.Mismatch(game.Handle)){Say("已连接游戏 · 仅试音和演奏需要单独授权");return;}
-   Say(Targets.SelectedIndex<0?"未找到 PetitPlanet，请打开星布谷地后刷新":"已选择 "+Targets.SelectedItem);
+   Say(Targets.SelectedIndex<0?"未找到游戏窗口，请打开星布谷地后刷新":"已选择 "+Targets.SelectedItem);
+ }
+ // Size the rows in physical pixels so a resize never leaves a partial note line.
+ void FitRows(object sender,SizeChangedEventArgs e){
+   double scale=VisualTreeHelper.GetDpi(Sheet).DpiScaleY;
+   var height=e.NewSize.Height;
+   int rows=Math.Max(1,(int)Math.Round(height/26));
+   Sheet.Tag=Math.Max(18,Math.Floor(height*scale/rows)/scale);
  }
  void Draw(){
    if(Current is not Song s)return;
    TitleText.Text=s.Name;var a=s.Track(Bank);
-   Summary.Text=$"{TimeSpan.FromMilliseconds(a[^1].Ms+a[^1].Length):mm\\:ss}     /     旋律  {s.Melody.Length} 音     /     和弦  {s.Chords.Length} 组";
-   if(s.Arranged)Summary.Text+=s.Bpm is double bpm?$"     /     {bpm:0.#} BPM · 已规整":"     /     自由节拍 · 已规整";
+   Summary.Text=$"{TimeSpan.FromMilliseconds(a[^1].Ms+a[^1].Length):mm\\:ss}    ·    旋律  {s.Melody.Length} 音    ·    和弦  {s.Chords.Length} 组";
+   if(s.Arranged)Summary.Text+=s.Bpm is double bpm?$"    ·    {bpm:0.#} BPM    已规整":"    ·    自由节拍    已规整";
    Delete.IsEnabled=Library.SelectedIndex>=builtinCount;
    Pads.Children.Clear();pads.Clear();
    for(int i=0;i<7;i++){
-     var b=new Border{Background=Brushes.AliceBlue,CornerRadius=new(8),Margin=new(3,0,3,0),Padding=new(0,8,0,8),
-       Child=new TextBlock{Text=Music.Labels[Bank][i]+"\n"+Music.Keys[i],FontWeight=FontWeights.SemiBold,TextAlignment=TextAlignment.Center,Foreground=Brushes.RoyalBlue,LineHeight=23}};
+     var pair=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
+     pair.Children.Add(new TextBlock{Text=Music.Labels[Bank][i],FontSize=17,FontWeight=FontWeights.SemiBold,
+       TextAlignment=TextAlignment.Center,Foreground=Ink("#385ADB")});
+     pair.Children.Add(new TextBlock{Text=Music.Keys[i].ToString(),FontSize=12,FontWeight=FontWeights.SemiBold,
+       TextAlignment=TextAlignment.Center,Foreground=Ink("#637CA8"),Margin=new(0,1,0,0)});
+     var b=new Border{Background=PadIdle,CornerRadius=new(9),Margin=new(3,0,3,0),Height=56,Child=pair};
      Pads.Children.Add(b);pads.Add(b);
    }
-   Sheet.ItemsSource=a.Chunk(8).Select(g=>TimeSpan.FromMilliseconds(g[0].Ms).ToString(@"mm\:ss")+"     "+string.Join("    ",g.Select(n=>Music.Labels[Bank][n.Key]+"·"+Music.Keys[n.Key]))).ToArray();
+   Sheet.ItemsSource=a.Chunk(8).Select(g=>new {
+     Time=TimeSpan.FromMilliseconds(g[0].Ms).ToString(@"mm\:ss"),
+     Notes=g.Select(n=>new {Tone=Music.Labels[Bank][n.Key],Key=Music.Keys[n.Key]}).ToArray()
+   }).ToArray();
    Sheet.ScrollIntoView(Sheet.Items[0]);Bar.Value=0;
  }
+ static readonly Brush PadIdle=Ink("#EEF3FF"),PadPlaying=Ink("#FFE29A");
+ void SetRunning(bool running,string activity="空闲"){
+   Status.Text=activity;
+   RunLabel.Text=running?"停止任务":"开始任务";
+   System.Windows.Automation.AutomationProperties.SetName(Start,RunLabel.Text);
+   RunGlyph.Data=Geometry.Parse(running?"M0,0 H12 V12 H0 Z":"M1,1 Q1,-.5 2.5,.3 L13,6 Q14.5,7 13,8 L2.5,13.7 Q1,14.5 1,13 Z");
+   Start.Background=running?Ink("#D6475F"):(Brush)FindResource("PrimaryFill");
+ }
  void Mark(Note[] a,int i){
-   for(int k=0;k<7;k++)pads[k].Background=k==a[i].Key?Brushes.Gold:Brushes.AliceBlue;
+   for(int k=0;k<7;k++)pads[k].Background=k==a[i].Key?PadPlaying:PadIdle;
    Sheet.SelectedIndex=i/8;Sheet.ScrollIntoView(Sheet.SelectedItem);Bar.Value=100.0*(i+1)/a.Length;
  }
  async void Work(string activity,Func<CancellationToken,Task> action){
    if(job!=null){job.Cancel();return;}
    job=new();Add.Tag="busy";Settings.IsEnabled=Mix.IsEnabled=SaveAudio.IsEnabled=Track.IsEnabled=Library.IsEnabled=AutoArrange.IsEnabled=Add.IsEnabled=Delete.IsEnabled=Listen.IsEnabled=false;
-   Start.Content="■　停止任务";Status.Text="●   "+activity;
+   SetRunning(true,activity);
    try{await action(job.Token);job.Token.ThrowIfCancellationRequested();if(activity!="识谱")Say(activity+"完成");}
    catch(OperationCanceledException){Say("已停止");}
    catch(Exception ex){Say(ex.Message);if(activity=="演奏" || activity=="试音" || activity=="识谱" || activity=="导出" || activity=="试听"){Activate();Prompt(activity+"未完成",ex.Message);}}
    finally{
      job.Dispose();job=null;Add.Tag=null;Settings.IsEnabled=Mix.IsEnabled=SaveAudio.IsEnabled=Track.IsEnabled=Library.IsEnabled=AutoArrange.IsEnabled=Add.IsEnabled=Listen.IsEnabled=true;
-     Delete.IsEnabled=Library.SelectedIndex>=builtinCount;Start.Content="▷　开始任务";Status.Text="●   空闲";
-     foreach(var p in pads)p.Background=Brushes.AliceBlue;
+     Delete.IsEnabled=Library.SelectedIndex>=builtinCount;SetRunning(false);
+     foreach(var p in pads)p.Background=PadIdle;
    }
  }
  void Run(object sender,RoutedEventArgs e){
@@ -270,21 +292,5 @@ public partial class Studio:Window {
    }catch(Exception ex){Say(ex.Message);}
  }
  void Home(object sender,RoutedEventArgs e){if(job==null){Draw();Refresh(sender,e);}}
- void Help(object sender,RoutedEventArgs e)=>Prompt("使用说明","1. 请先在游戏中拿起乐器，直到出现七个音键。将音乐或含音轨的 MP4 拖入窗口，或点击导入区选择文件，默认自动规整旋律与和弦。取消勾选可使用旧版识谱。\n2. 在曲谱预览选择声部，试听合成音。\n3. 先点游戏试音，确认 A 键亮起后点击开始任务或按 F9。保持游戏前台，F10 停止。\n\n推荐 16:9 窗口、默认界面缩放。自动识谱会折叠八度并简化半音，复杂混音可能有误。\n请先确认游戏允许使用按键自动化。");
+ void Help(object sender,RoutedEventArgs e)=>Prompt("使用说明","1. 请先在游戏中拿起乐器，直到出现七个音键。将音乐或含音轨的 MP4 拖入窗口，或点击导入区选择文件，默认自动规整旋律与和弦。关闭「导入时自动规整」可使用旧版识谱。\n2. 选择曲谱后点击「试听」。关闭「双声部合奏」可以单独听旋律或和弦。\n3. 先点游戏试音，确认 A 键亮起后点击开始任务或按 F9。保持游戏前台，F10 停止。\n\n推荐 16:9 窗口、默认界面缩放。自动识谱会折叠八度并简化半音，复杂混音可能有误。\n请先确认游戏允许使用按键自动化。");
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

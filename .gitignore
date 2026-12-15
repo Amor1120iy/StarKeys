@@ -23,6 +23,7 @@ game-status.txt
 *.png
 *.ico
 !StarKeys.png
+!docs/images/starkeys-*.png
 !StarKeys.ico
 !团子大家族-双声部试听.mp3
 *.raw
