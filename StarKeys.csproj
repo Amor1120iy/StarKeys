@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup><DefaultItemExcludes>$(DefaultItemExcludes);release/**</DefaultItemExcludes>
+<Version>1.7.1</Version><ApplicationIcon>StarKeys.ico</ApplicationIcon><OutputType>WinExe</OutputType><TargetFramework>net8.0-windows</TargetFramework><UseWPF>true</UseWPF>
+<RuntimeIdentifier>win-x64</RuntimeIdentifier><Nullable>enable</Nullable><UseWindowsForms>true</UseWindowsForms>
+<NuGetAudit>false</NuGetAudit><ApplicationManifest>app.manifest</ApplicationManifest>
+</PropertyGroup>
+<ItemGroup><EmbeddedResource Include="茶太 · 团子大家族（全曲 100拍）.json" LogicalName="duet.json"/><EmbeddedResource Include="团子大家族-双声部试听.mp3" LogicalName="duet.mp3"/><Resource Include="StarKeys.ico;StarKeys.png"/><PackageReference Include="NAudio.Wasapi" Version="2.2.1"/><EmbeddedResource Include="keys.bin"/></ItemGroup>
+</Project>
+
+
+
+
+
+
+
+
+
+

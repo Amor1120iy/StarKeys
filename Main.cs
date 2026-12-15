@@ -1,0 +1,290 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Media;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using Microsoft.Win32;
+
+public partial class Studio:Window {
+ [STAThread] public static void Main(string[] args){
+
+   if(args.Length==3 && args[0]=="--perform" && Guid.TryParseExact(args[1],"N",out var channelId) && int.TryParse(args[2],out int parent)){
+     Performer.Serve(channelId,parent).GetAwaiter().GetResult();return;
+   }
+   if(args.Contains("--check-link")){
+     if(DesktopLaunch.Elevated()){if(!args.Contains("--desktop"))DesktopLaunch.Open(["--check-link"]);return;}
+     var path=Path.Combine(AppContext.BaseDirectory,"connection.log");
+     File.WriteAllText(path,"UI elevated="+DesktopLaunch.Elevated()+"\n");
+     try{
+       Performer.Connect(CancellationToken.None).GetAwaiter().GetResult();
+       File.AppendAllText(path,"Ready="+Performer.Ready+"\n");
+       try{Performer.Send(new(0,0,true,true,false,1,[]),_=>{},CancellationToken.None).GetAwaiter().GetResult();}
+       catch(Exception ex) when(ex.Message=="请重新选择游戏窗口与曲目"){File.AppendAllText(path,"Round trip OK\n");}
+     }catch(Exception ex){File.AppendAllText(path,ex.ToString());}finally{Performer.Close();}
+     return;
+   }
+   var app=new Application();
+   if(args.Contains("--status")){foreach(var w in Stage.Windows())Console.WriteLine($"{w.Title}: mismatch={Access.Mismatch(w.Handle)}");return;}
+   if(args.Length>=3 && args[0]=="--check"){Checks.Run(args);return;}
+   if(!args.Contains("--desktop") && DesktopLaunch.Elevated() && DesktopLaunch.Open(MusicFiles(args)))return;
+   var studio=new Studio();
+   var paths=MusicFiles(args);
+   if(paths.Length>0)studio.Loaded+=(_,_)=>studio.Dispatcher.BeginInvoke(()=>studio.ImportDrop(paths));
+   app.Run(studio);
+ }
+ [DllImport("user32.dll")] static extern bool RegisterHotKey(nint h,int id,uint mod,uint vk);
+ [DllImport("user32.dll")] static extern bool UnregisterHotKey(nint h,int id);
+ readonly string dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"StarKeys");
+ CancellationTokenSource? job;
+ readonly List<Border> pads=[];
+ Song? Current=>Library.SelectedItem as Song;
+ int Bank=>Track.SelectedIndex;
+ double Tempo=>.5+.25*Speed.SelectedIndex;
+ readonly int builtinCount;
+ nint handle;
+ public Studio():this(null){}
+ internal Studio(string? libraryPath){
+   if(libraryPath!=null)dir=libraryPath;
+   InitializeComponent();
+   Library.SelectionChanged+=(_,_)=>Draw();
+   Track.SelectionChanged+=(_,_)=>Draw();
+   Mode.SelectionChanged+=(_,_)=>{if(Mode.SelectedIndex>0)Track.SelectedIndex=Mode.SelectedIndex-1;};
+   WireInput();
+   Loaded+=(_,_)=>{if(shellDrop){Say("管理员模式可能无法接收拖放，请退出后普通双击星奏");Add.ToolTip="请使用普通权限打开星奏，或点击选择文件";}};
+   SourceInitialized+=(_,_)=>{
+     handle=new WindowInteropHelper(this).Handle;
+     ConfigureFileDrop();
+     HwndSource.FromHwnd(handle).AddHook((nint h,int msg,nint id,nint l,ref bool done)=>{
+       if(msg==FileDropMessage && shellDrop){done=true;ShellFiles(id);return 0;}
+       if(msg==786){done=true;if(DialogOpen){if(id==10)job?.Cancel();return 0;}if(id==9 && job==null)Run(this,new());else job?.Cancel();}
+       return 0;
+     });
+     foreach(int i in new[]{9,10})if(!RegisterHotKey(handle,i,0x4000,(uint)(111+i)))Say($"F{i} 已被占用，请使用界面按钮");
+   };
+   Closing+=(_,e)=>{if(job!=null){e.Cancel=true;job.Cancel();Say("正在停止，停止后可关闭窗口");}};
+   Closed+=(_,_)=>{Performer.Close();UnregisterHotKey(handle,9);UnregisterHotKey(handle,10);};
+   Library.Items.Add(Duet.Reference);
+   int[] verse=[0,0,4,4,5,5,4,3,3,2,2,1,1,0];
+   int[] bridge=[4,4,3,3,2,2,1];
+   int[] tune=[..verse,..bridge,..bridge,..verse];
+   int[] harmony=[0,0,3,0,3,0,6,0,0,3,0,6,0,3,0,6,0,0,3,0,3,0,6,0];
+   Library.Items.Add(new Song("小星星",tune.Select((k,i)=>new Note((i+i/7)*450,i%7==6?900:450,k)).ToArray(),
+     harmony.Select((k,i)=>new Note(i*900,900,k)).ToArray()));
+   builtinCount=Library.Items.Count;
+   try{
+     Directory.CreateDirectory(dir);
+     foreach(var path in Directory.GetFiles(dir,"*.json"))try{
+       var song=JsonSerializer.Deserialize<Song>(File.ReadAllText(path));
+       if(song is not null && song.Name==Path.GetFileNameWithoutExtension(path) && song.Melody.Length>0 && song.Chords.Length>0)Library.Items.Add(song);
+     }catch{Say("曲谱读取失败 "+Path.GetFileName(path));}
+   }catch(Exception e){Say(e.Message);}
+   Library.SelectedIndex=0;Refresh(this,new());
+   Say(DesktopLaunch.Elevated()?"管理员窗口 · 建议用普通权限启动":"星奏 1.7.1 · 普通窗口 · 可拖入音乐");
+ }
+ void Say(string s){
+   try{File.AppendAllText(Path.Combine(dir,"run.log"),$"{DateTime.Now:MM-dd HH:mm:ss} {s}\n");}catch{}
+   Log.Text=s;History.Items.Insert(0,$"{DateTime.Now:HH:mm:ss}    {s}");
+   if(History.Items.Count>80)History.Items.RemoveAt(80);
+ }
+ void Refresh(object sender,RoutedEventArgs e){
+   var list=Stage.Windows();Targets.ItemsSource=list;
+   Targets.SelectedIndex=list.Count>0?0:-1;
+   if(Targets.SelectedItem is Target game && Access.Mismatch(game.Handle)){Say("已连接游戏 · 仅试音和演奏需要单独授权");return;}
+   Say(Targets.SelectedIndex<0?"未找到 PetitPlanet，请打开星布谷地后刷新":"已选择 "+Targets.SelectedItem);
+ }
+ void Draw(){
+   if(Current is not Song s)return;
+   TitleText.Text=s.Name;var a=s.Track(Bank);
+   Summary.Text=$"{TimeSpan.FromMilliseconds(a[^1].Ms+a[^1].Length):mm\\:ss}     /     旋律  {s.Melody.Length} 音     /     和弦  {s.Chords.Length} 组";
+   if(s.Arranged)Summary.Text+=s.Bpm is double bpm?$"     /     {bpm:0.#} BPM · 已规整":"     /     自由节拍 · 已规整";
+   Delete.IsEnabled=Library.SelectedIndex>=builtinCount;
+   Pads.Children.Clear();pads.Clear();
+   for(int i=0;i<7;i++){
+     var b=new Border{Background=Brushes.AliceBlue,CornerRadius=new(8),Margin=new(3,0,3,0),Padding=new(0,8,0,8),
+       Child=new TextBlock{Text=Music.Labels[Bank][i]+"\n"+Music.Keys[i],FontWeight=FontWeights.SemiBold,TextAlignment=TextAlignment.Center,Foreground=Brushes.RoyalBlue,LineHeight=23}};
+     Pads.Children.Add(b);pads.Add(b);
+   }
+   Sheet.ItemsSource=a.Chunk(8).Select(g=>TimeSpan.FromMilliseconds(g[0].Ms).ToString(@"mm\:ss")+"     "+string.Join("    ",g.Select(n=>Music.Labels[Bank][n.Key]+"·"+Music.Keys[n.Key]))).ToArray();
+   Sheet.ScrollIntoView(Sheet.Items[0]);Bar.Value=0;
+ }
+ void Mark(Note[] a,int i){
+   for(int k=0;k<7;k++)pads[k].Background=k==a[i].Key?Brushes.Gold:Brushes.AliceBlue;
+   Sheet.SelectedIndex=i/8;Sheet.ScrollIntoView(Sheet.SelectedItem);Bar.Value=100.0*(i+1)/a.Length;
+ }
+ async void Work(string activity,Func<CancellationToken,Task> action){
+   if(job!=null){job.Cancel();return;}
+   job=new();Add.Tag="busy";Settings.IsEnabled=Mix.IsEnabled=SaveAudio.IsEnabled=Track.IsEnabled=Library.IsEnabled=AutoArrange.IsEnabled=Add.IsEnabled=Delete.IsEnabled=Listen.IsEnabled=false;
+   Start.Content="■　停止任务";Status.Text="●   "+activity;
+   try{await action(job.Token);job.Token.ThrowIfCancellationRequested();if(activity!="识谱")Say(activity+"完成");}
+   catch(OperationCanceledException){Say("已停止");}
+   catch(Exception ex){Say(ex.Message);if(activity=="演奏" || activity=="试音" || activity=="识谱" || activity=="导出" || activity=="试听"){Activate();Prompt(activity+"未完成",ex.Message);}}
+   finally{
+     job.Dispose();job=null;Add.Tag=null;Settings.IsEnabled=Mix.IsEnabled=SaveAudio.IsEnabled=Track.IsEnabled=Library.IsEnabled=AutoArrange.IsEnabled=Add.IsEnabled=Listen.IsEnabled=true;
+     Delete.IsEnabled=Library.SelectedIndex>=builtinCount;Start.Content="▷　开始任务";Status.Text="●   空闲";
+     foreach(var p in pads)p.Background=Brushes.AliceBlue;
+   }
+ }
+ void Run(object sender,RoutedEventArgs e){
+   if(job!=null){job.Cancel();return;}
+   if(Targets.SelectedItem is not Target old || !Stage.Windows().Any(w=>w.Handle==old.Handle))Refresh(sender,e);
+   if(Targets.SelectedItem is not Target t || Current is not Song song){Say("未找到游戏窗口，请先启动星布谷地");return;}
+   bool test=sender==TryKey;
+   if(Access.Mismatch(t.Handle) && !Performer.Ready){
+     Prompt("允许星奏控制乐器？","游戏以管理员身份运行。确认后，只有演奏组件会请求管理员权限，曲库仍可接收拖入的音乐。","继续",()=>Perform(t,song,test));
+     return;
+   }
+   Perform(t,song,test);
+ }
+ void Perform(Target t,Song song,bool test){
+   bool remote=Access.Mismatch(t.Handle);
+   bool physical=Method.SelectedIndex==0;
+   Work(test?"试音":"演奏",async ct=>{
+     if(remote){await Performer.Connect(ct);Say("演奏组件已就绪");}
+     Say("正在连接 "+t.Title+" · "+(physical?"扫描码":"虚拟键"));
+     if(Stage.GetForegroundWindow()!=t.Handle)Stage.SetForegroundWindow(t.Handle);
+     await Task.Delay(600,ct);
+     int mode=-1;string problem="";
+     for(int i=0;i<60;i++){
+       ct.ThrowIfCancellationRequested();
+       if(Stage.GetForegroundWindow()!=t.Handle)problem="请切回星布谷地";
+       else try{mode=Stage.Scan(t.Handle);break;}
+       catch(Exception ex){problem=ex.Message;}
+       if(i%6==0)Say($"等待乐器 · {problem}（约剩 {30-i/2} 秒）");
+       await Task.Delay(500,ct);
+     }
+     if(mode<0)throw new Exception("未发送按键 · "+problem);
+     if(Mode.SelectedIndex!=0 && Mode.SelectedIndex!=mode+1)throw new Exception("乐器与指定模式不符");
+     Track.SelectedIndex=mode;var notes=song.Track(mode);double speed=Tempo;
+     Say("识别成功 · "+(mode==0?"竖笛":"尤克里里"));
+     async Task<bool> TestKey()=>remote?await Performer.Send(new((long)t.Handle,mode,true,physical,false,1,[]),_=>{},ct)==1:await Stage.Test(t.Handle,physical,ct);
+     if(test){
+       if(!await TestKey()){
+         Say("未检测到亮键，正在尝试另一种输入方式");
+         await Task.Delay(400,ct);
+         physical=!physical;
+         if(!await TestKey())throw new Exception("两种输入都未检测到 A 键亮起，请检查游戏键位或权限");
+         Method.SelectedIndex=physical?0:1;
+       }
+       Say("游戏 A 键已亮起 · "+(physical?"扫描码":"虚拟键"));
+       return;
+     }
+     bool legato=Legato.IsChecked==true;
+     void Highlight(int i)=>Dispatcher.BeginInvoke(()=>{Mark(notes,i);if(i==0)Say("已发送首个按键 "+Music.Keys[notes[i].Key]);});
+     int count=remote?await Performer.Send(new((long)t.Handle,mode,false,physical,legato, speed,notes),Highlight,ct):await Stage.Play(t.Handle,notes,mode,speed,Highlight,ct,physical,legato);
+     if(count==0)throw new Exception("未发送音符，请先使用试音");
+     Say($"已发送 {count} / {notes.Length} 个音符");
+   });
+ }
+ void Preview(object sender,RoutedEventArgs e){
+   if(Current is not Song song)return;
+   Work("试听",async ct=>{
+     int mode=Bank;var a=song.Track(mode);double speed=Tempo;
+     bool legato=Legato.IsChecked==true;
+     bool duet=Mix.IsChecked==true;
+     Say(duet?"正在合成旋律与和弦":"正在合成单声部");
+     using var audio=await Task.Run(()=>duet?Duet.Render(song,speed,ct):Music.Render(a,mode,speed,legato),ct);
+     double duration;
+     using(var wav=new NAudio.Wave.WaveFileReader(audio))duration=wav.TotalTime.TotalMilliseconds;
+     audio.Position=0;
+     ct.ThrowIfCancellationRequested();
+     using var player=new SoundPlayer(audio);player.Load();player.Play();
+     var clock=System.Diagnostics.Stopwatch.StartNew();
+     try{
+       for(int i=0;i<a.Length;i++){
+         await Task.Delay(Math.Max(0,(int)(a[i].Ms/speed-clock.ElapsedMilliseconds)),ct);Mark(a,i);
+       }
+       await Task.Delay(Math.Max(0,(int)(duration-clock.Elapsed.TotalMilliseconds)),ct);
+     }finally{player.Stop();}
+   });
+ }
+ string FileFor(Song s)=>Path.Combine(dir,s.Name+".json");
+ void SaveMix(object sender,RoutedEventArgs e){
+   if(Current is not Song song || job!=null)return;
+   double speed=Tempo;
+   var d=new SaveFileDialog{Filter="双声部 MP3|*.mp3",FileName=song.Name+"-双声部试听.mp3"};
+   if(d.ShowDialog(this)!=true)return;
+   Work("导出",async ct=>{
+     Say("正在导出双声部 MP3");
+     await Task.Run(()=>Duet.Export(song,speed,d.FileName,ct),ct);
+     Say("已保存 "+d.FileName);
+   });
+ }
+ void Import(object sender,RoutedEventArgs e){
+   var d=new OpenFileDialog{Multiselect=true,Filter="音乐和视频|*.wav;*.mp3;*.m4a;*.flac;*.mp4;*.aac;*.wma"};
+   if(d.ShowDialog()==true)Analyze(d.FileNames);
+ }
+ void Analyze(string[] files){
+   if(job!=null)return;
+   bool autoArrange=AutoArrange.IsChecked==true;
+   Work("识谱",async ct=>{
+     int imported=0;
+     for(int index=0;index<files.Length;index++){
+       var f=files[index];
+       Say($"正在识谱 {index+1}/{files.Length} · "+Path.GetFileName(f));Bar.Value=0;
+       try{
+         if(autoArrange && await Task.Run(()=>Duet.IsReferenceFile(f),ct)){
+           ct.ThrowIfCancellationRequested();Library.SelectedIndex=0;Library.ScrollIntoView(Duet.Reference);
+           Mix.IsChecked=true;imported++;Say("已匹配《团子大家族》双声部精修谱");continue;
+         }
+         var s=await Task.Run(()=>Music.Read(f,ct,p=>Dispatcher.BeginInvoke(()=>Bar.Value=p),autoArrange),ct);
+         ct.ThrowIfCancellationRequested();
+         string original=s.Name;int serial=2;
+         while(Library.Items.Cast<Song>().Any(x=>x.Name==s.Name)||File.Exists(FileFor(s)))s=s with{Name=original+" ("+(serial++)+")"};
+         File.WriteAllText(FileFor(s),JsonSerializer.Serialize(s));
+         imported++;Library.Items.Add(s);Library.SelectedItem=s;Library.ScrollIntoView(s);Say("已保存双轨曲谱 · "+s.Name+(s.Arranged?"（已规整）":""));
+       }catch(Exception ex)when(ex is not OperationCanceledException){
+         if(files.Length==1)throw;Say(Path.GetFileName(f)+" · "+ex.Message);
+       }
+     }
+     Say($"导入完成 · 成功 {imported} 首，失败 {files.Length-imported} 首");
+   });
+ }
+ void Remove(object sender,RoutedEventArgs e){
+   if(Current is not Song s || Library.SelectedIndex<builtinCount || job!=null)return;
+   Prompt("移除这份曲谱？","仅从星奏曲库中移除这份曲谱，原音频文件会保留。","移除曲谱",()=>{
+     try{
+       File.Delete(FileFor(s));Library.SelectedIndex=0;Library.Items.Remove(s);Say("已移除曲谱 · "+s.Name);
+     }catch(Exception err){Prompt("移除失败",err.Message);}
+   },s.Name);
+ }
+ void Export(object sender,RoutedEventArgs e){
+   if(Current is not Song s || job!=null)return;
+   var d=new SaveFileDialog{Filter="曲谱 CSV|*.csv",FileName=s.Name+".csv"};
+   if(d.ShowDialog()!=true)return;
+   try{
+     File.WriteAllLines(d.FileName,new[]{"类型,开始毫秒,时长毫秒,音符,按键"}.Concat(new[]{0,1}.SelectMany(m=>s.Track(m).Select(n=>$"{(m==0?"旋律":"和弦")},{n.Ms},{n.Length},{Music.Labels[m][n.Key]},{Music.Keys[n.Key]}"))),System.Text.Encoding.UTF8);
+     Say("曲谱已导出");
+   }catch(Exception ex){Say(ex.Message);}
+ }
+ void TestImage(object sender,RoutedEventArgs e){
+   if(job!=null)return;
+   var d=new OpenFileDialog{Filter="完整游戏截图|*.png;*.jpg;*.bmp"};
+   if(d.ShowDialog()!=true)return;
+   try{
+     using var img=new System.Drawing.Bitmap(d.FileName);
+     int m=Stage.Detect(img,img.Height,0);
+     if(m>=0)Track.SelectedIndex=m;
+     Say(m<0?"截图未匹配":m==0?"截图识别 · 竖笛":"截图识别 · 尤克里里");
+   }catch(Exception ex){Say(ex.Message);}
+ }
+ void Home(object sender,RoutedEventArgs e){if(job==null){Draw();Refresh(sender,e);}}
+ void Help(object sender,RoutedEventArgs e)=>Prompt("使用说明","1. 请先在游戏中拿起乐器，直到出现七个音键。将音乐或含音轨的 MP4 拖入窗口，或点击导入区选择文件，默认自动规整旋律与和弦。取消勾选可使用旧版识谱。\n2. 在曲谱预览选择声部，试听合成音。\n3. 先点游戏试音，确认 A 键亮起后点击开始任务或按 F9。保持游戏前台，F10 停止。\n\n推荐 16:9 窗口、默认界面缩放。自动识谱会折叠八度并简化半音，复杂混音可能有误。\n请先确认游戏允许使用按键自动化。");
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

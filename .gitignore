@@ -1,0 +1,29 @@
+# 本地构建、发布包和临时测试目录
+/bin/
+/obj/
+/release/
+/StarKeys-*/
+/diag/
+/drag-test-library/
+/drop-ui-test/
+/shell-test/
+/星奏拖放验证/
+/Moon/
+.vs/
+*.user
+*.zip
+*.log
+game-status.txt
+
+# 本地音频、导出文件和界面截图，保留项目引用的资源
+*.wav
+*.mp3
+*.flac
+*.csv
+*.png
+*.ico
+!StarKeys.png
+!StarKeys.ico
+!团子大家族-双声部试听.mp3
+*.raw
+/peaks.json
