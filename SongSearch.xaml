@@ -1,0 +1,234 @@
+<UserControl x:Class="SongSearch" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             FontFamily="Microsoft YaHei UI" FontSize="14" Foreground="#1B3054">
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Theme.xaml"/></ResourceDictionary.MergedDictionaries>
+      <Style x:Key="Small" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="MinHeight" Value="30"/><Setter Property="Padding" Value="10,4"/>
+        <Setter Property="FontSize" Value="13"/><Setter Property="Foreground" Value="#395BCF"/>
+      </Style>
+      <Style x:Key="Action" TargetType="Button" BasedOn="{StaticResource Small}">
+        <Setter Property="Background" Value="#EAF0FF"/><Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="FontWeight" Value="SemiBold"/><Setter Property="IsEnabled" Value="{Binding CanImport}"/>
+        <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
+        <Setter Property="ToolTip" Value="识别旋律与和弦，加入我的曲谱"/>
+        <Style.Triggers>
+          <DataTrigger Binding="{Binding CanImport}" Value="False"><Setter Property="ToolTip" Value="{Binding ImportLimit}"/></DataTrigger>
+        </Style.Triggers>
+      </Style>
+      <Style x:Key="Cell" TargetType="TextBlock">
+        <Setter Property="TextTrimming" Value="CharacterEllipsis"/><Setter Property="Margin" Value="0,0,16,0"/>
+        <Setter Property="VerticalAlignment" Value="Center"/><Setter Property="Foreground" Value="#4B6184"/>
+        <Setter Property="FontSize" Value="13"/><Setter Property="ToolTip" Value="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+      </Style>
+      <Style x:Key="Seed" TargetType="Button" BasedOn="{StaticResource Small}">
+        <Setter Property="Margin" Value="5,0"/><Setter Property="Padding" Value="16,6"/>
+        <Setter Property="BorderThickness" Value="0"/><Setter Property="Background" Value="#F0F4FF"/>
+      </Style>
+      <Style x:Key="SeekPart" TargetType="RepeatButton">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Template"><Setter.Value>
+          <ControlTemplate TargetType="RepeatButton">
+            <Border Background="Transparent"><Border Height="4" Background="{TemplateBinding Background}" CornerRadius="2"/></Border>
+          </ControlTemplate>
+        </Setter.Value></Setter>
+      </Style>
+      <DataTemplate x:Key="ResultRow">
+        <Border Name="Row" Height="{Binding Tag,RelativeSource={RelativeSource AncestorType=ItemsControl}}" CornerRadius="10" Background="Transparent">
+          <Grid Margin="12,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="39"/><ColumnDefinition Width="1.35*"/><ColumnDefinition Width=".91*"/>
+              <ColumnDefinition Width="*"/><ColumnDefinition Width="65"/><ColumnDefinition Width="182"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Name="Index" VerticalAlignment="Center" Text="{Binding Number}" FontFamily="Consolas" FontSize="13" Foreground="#8296B6"/>
+            <Path Name="Wave" Visibility="Collapsed" Stroke="#496BF4" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                  VerticalAlignment="Center" Data="M1,6 V12 M5,2 V16 M9,5 V13 M13,3 V15 M17,7 V11"/>
+            <TextBlock Grid.Column="1" Name="Title" Style="{StaticResource Cell}" Text="{Binding Title}" Foreground="#223959" FontWeight="SemiBold" FontSize="14"/>
+            <TextBlock Grid.Column="2" Style="{StaticResource Cell}" Text="{Binding Artist}"/>
+            <TextBlock Grid.Column="3" Style="{StaticResource Cell}" Text="{Binding Album}" Foreground="#657A99"/>
+            <TextBlock Grid.Column="4" Style="{StaticResource Cell}" Text="{Binding Duration}" FontFamily="Consolas"/>
+            <StackPanel Grid.Column="5" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Height="33" Name="Actions">
+              <Button Name="PlayButton" Width="74" Click="PreviewTrack" Style="{StaticResource Small}" AutomationProperties.Name="{Binding Preview}">
+                <StackPanel Orientation="Horizontal">
+                  <Path Name="Glyph" Data="M1,1 L10,6 L1,11 Z" VerticalAlignment="Center" Fill="#4B69DF" Margin="0,0,6,0"/>
+                  <TextBlock Text="{Binding Preview}"/>
+                </StackPanel>
+              </Button>
+              <Button Width="98" Margin="8,0,0,0" Style="{StaticResource Action}" Click="ImportTrack" AutomationProperties.Name="导入识谱">
+                <StackPanel Orientation="Horizontal">
+                  <Path Style="{StaticResource Icon}" Width="13" Height="13" Margin="0,0,5,0" Data="M8,1 V11 M4,7 L8,11 L12,7 M1,11 V15 H15 V11"/>
+                  <TextBlock>导入识谱</TextBlock>
+                </StackPanel>
+              </Button>
+            </StackPanel>
+            <TextBlock Grid.Column="5" Name="Restricted" Visibility="Collapsed" Text="{Binding Unavailable}" VerticalAlignment="Center"
+                       HorizontalAlignment="Center" FontSize="12" Foreground="#778AAA" ToolTip="换个版本，或使用右上角的「导入本地音乐」"/>
+          </Grid>
+        </Border>
+        <DataTemplate.Triggers>
+          <Trigger SourceName="Row" Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="#F5F8FE"/></Trigger>
+          <DataTrigger Binding="{Binding CanPlay}" Value="False">
+            <Setter TargetName="Actions" Property="Visibility" Value="Collapsed"/><Setter TargetName="Restricted" Property="Visibility" Value="Visible"/>
+          </DataTrigger>
+          <DataTrigger Binding="{Binding Preview}" Value="暂停">
+            <Setter TargetName="Row" Property="Background" Value="#EDF3FF"/><Setter TargetName="Title" Property="Foreground" Value="#3458DD"/>
+            <Setter TargetName="Index" Property="Visibility" Value="Collapsed"/><Setter TargetName="Wave" Property="Visibility" Value="Visible"/>
+            <Setter TargetName="Glyph" Property="Data" Value="M1,1 H4 V11 H1 Z M7,1 H10 V11 H7 Z"/>
+          </DataTrigger>
+          <DataTrigger Binding="{Binding Preview}" Value="继续">
+            <Setter TargetName="Row" Property="Background" Value="#F3F6FF"/><Setter TargetName="Title" Property="Foreground" Value="#3458DD"/>
+          </DataTrigger>
+          <DataTrigger Binding="{Binding Preview}" Value="取消"><Setter TargetName="Glyph" Property="Data" Value="M1,1 H10 V10 H1 Z"/></DataTrigger>
+        </DataTemplate.Triggers>
+      </DataTemplate>
+    </ResourceDictionary>
+  </UserControl.Resources>
+
+  <DockPanel>
+    <DockPanel DockPanel.Dock="Top" Height="44" Margin="0,0,0,14">
+      <Button DockPanel.Dock="Right" Name="Submit" Width="105" Margin="12,0,0,0" Click="SubmitQuery" Content="搜索" FontWeight="SemiBold"
+              Foreground="White" Background="{StaticResource PrimaryFill}" BorderThickness="0"/>
+      <Border Background="White" BorderThickness="1" CornerRadius="11" Padding="15,0,6,0">
+        <Border.Style>
+          <Style TargetType="Border">
+            <Setter Property="BorderBrush" Value="#CEDBF2"/>
+            <Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="#6B88FA"/></Trigger></Style.Triggers>
+          </Style>
+        </Border.Style>
+        <DockPanel>
+          <Path Margin="0,0,12,0" VerticalAlignment="Center" Stroke="#6B83AC" StrokeThickness="1.7" StrokeEndLineCap="Round"
+                Data="M14,7.5 A6.5,6.5 0 1 1 1,7.5 A6.5,6.5 0 1 1 14,7.5 M12.2,12.2 L17,17"/>
+          <Button DockPanel.Dock="Right" Click="ResetQuery" MinHeight="28" Width="32" Height="32" Padding="0" BorderThickness="0"
+                  ToolTip="清空搜索" AutomationProperties.Name="清空搜索">
+            <Button.Style>
+              <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                <Style.Triggers><DataTrigger Binding="{Binding Text,ElementName=Query}" Value=""><Setter Property="Visibility" Value="Hidden"/></DataTrigger></Style.Triggers>
+              </Style>
+            </Button.Style>
+            <Path Stroke="#7B91B7" StrokeThickness="1.7" Data="M1,1 L11,11 M11,1 L1,11"/>
+          </Button>
+          <Grid>
+            <TextBlock IsHitTestVisible="False" VerticalAlignment="Center" Foreground="#8194B3" Margin="2,0,0,0" Text="搜索歌名或歌手">
+              <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                  <Setter Property="Visibility" Value="Collapsed"/>
+                  <Style.Triggers><DataTrigger Binding="{Binding Text,ElementName=Query}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+                </Style>
+              </TextBlock.Style>
+            </TextBlock>
+            <TextBox Name="Query" KeyDown="QueryKey" MaxLength="100" VerticalContentAlignment="Center" FontSize="15" Padding="0"
+                     Background="Transparent" BorderThickness="0" Foreground="#1B3054" CaretBrush="#365EEA" AutomationProperties.Name="搜索歌名或歌手"/>
+          </Grid>
+        </DockPanel>
+      </Border>
+    </DockPanel>
+    <Border DockPanel.Dock="Bottom" Name="Notice" Visibility="Collapsed" Background="#FFF4E3" CornerRadius="10" Padding="16,8" Margin="0,10,0,0">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Click="DismissNotice" Style="{StaticResource Small}" Background="Transparent" Foreground="#8E581D" BorderThickness="0" Content="知道了"/>
+        <TextBlock Name="Message" Foreground="#89501E" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+      </DockPanel>
+    </Border>
+    <Border DockPanel.Dock="Bottom" Name="Loading" Visibility="Collapsed" Style="{StaticResource Card}" Padding="16,10" Margin="0,10,0,0">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Style="{StaticResource Small}" Click="StopClick" Content="取消"/>
+        <StackPanel VerticalAlignment="Center" Margin="0,0,18,0">
+          <TextBlock Name="LoadText" FontSize="13" TextTrimming="CharacterEllipsis"/>
+          <ProgressBar Name="Progress" Height="4" Margin="0,7,0,0"/>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+    <Border DockPanel.Dock="Bottom" Name="NowPlaying" Visibility="Collapsed" Style="{StaticResource Card}" Padding="16,11" Margin="0,12,0,0">
+      <DockPanel VerticalAlignment="Center">
+        <Button DockPanel.Dock="Right" Style="{StaticResource Action}" Background="{StaticResource PrimaryFill}" Foreground="White"
+                Padding="15,8" Margin="14,0,0,0" Click="ImportTrack" Content="导入识谱"/>
+        <Button DockPanel.Dock="Right" Click="StopClick" ToolTip="停止试听 (F10)" AutomationProperties.Name="停止试听" Style="{StaticResource Small}" Width="34" Height="34">
+          <Rectangle Width="11" Height="11" RadiusX="2" RadiusY="2" Fill="#546C9C"/>
+        </Button>
+        <Button Name="Pause" Width="38" Height="38" Background="{StaticResource PrimaryFill}" BorderThickness="0" Padding="0" Click="PreviewTrack"
+                ToolTip="{Binding Preview}" AutomationProperties.Name="{Binding Preview}">
+          <Path Name="PauseSymbol" Fill="White" Data="M0,0 H4 V14 H0 Z M9,0 H13 V14 H9 Z"/>
+        </Button>
+        <StackPanel Width="162" VerticalAlignment="Center" Margin="13,0,14,0">
+          <TextBlock FontWeight="SemiBold" Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/>
+          <TextBlock Text="{Binding Artist}" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,3,0,0"/>
+        </StackPanel>
+        <Border Background="#EDF2FF" CornerRadius="6" Padding="7,4" Margin="0,0,12,0" VerticalAlignment="Center">
+          <TextBlock Name="ActualQuality" Foreground="#4961B8" FontSize="12"/>
+        </Border>
+        <TextBlock Name="Elapsed" VerticalAlignment="Center" FontFamily="Consolas" FontSize="13" Foreground="#405ACC"/>
+        <TextBlock DockPanel.Dock="Right" Name="TotalTime" VerticalAlignment="Center" FontFamily="Consolas" FontSize="13" Foreground="#6D81A3" Margin="0,0,16,0"/>
+        <Slider Name="Seek" Margin="12,0" VerticalAlignment="Center" IsMoveToPointEnabled="True" ValueChanged="SeekChanged"
+                Cursor="Hand" AutomationProperties.Name="试听进度" FocusVisualStyle="{StaticResource Ring}">
+          <Slider.Template>
+            <ControlTemplate TargetType="Slider">
+              <Grid Height="24" Background="Transparent">
+                <Track Name="PART_Track">
+                  <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource SeekPart}" Background="#5876F4" Command="Slider.DecreaseLarge"/></Track.DecreaseRepeatButton>
+                  <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource SeekPart}" Background="#DDE7F7" Command="Slider.IncreaseLarge"/></Track.IncreaseRepeatButton>
+                  <Track.Thumb><Thumb Width="13" Height="13"><Thumb.Template><ControlTemplate TargetType="Thumb"><Ellipse Fill="White" Stroke="#526EF0" StrokeThickness="3"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+                </Track>
+              </Grid>
+            </ControlTemplate>
+          </Slider.Template>
+        </Slider>
+      </DockPanel>
+    </Border>
+    <Border Style="{StaticResource Card}" Padding="16,12,16,10" Margin="0">
+      <Grid>
+        <StackPanel Name="Intro" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,0,0,24">
+          <Canvas Width="228" Height="150" Margin="0,0,0,18">
+            <Ellipse Width="186" Height="122" Canvas.Left="21" Canvas.Top="19" Fill="#F2F5FF"/>
+            <Ellipse Width="116" Height="116" Canvas.Left="52" Canvas.Top="18">
+              <Ellipse.Fill>
+                <LinearGradientBrush StartPoint="0,0" EndPoint=".8,1"><GradientStop Offset="0" Color="#96B5FF"/><GradientStop Offset="1" Color="#596DE4"/></LinearGradientBrush>
+              </Ellipse.Fill>
+            </Ellipse>
+            <Path Canvas.Left="52" Canvas.Top="18" Fill="#27FFFFFF" Data="M58,58 L15,19 A58,58 0 0 1 51,.4 Z M58,58 L101,97 A58,58 0 0 1 65,115.6 Z"/>
+            <Ellipse Width="98" Height="98" Stroke="#57FFFFFF" Canvas.Left="61" Canvas.Top="27"/>
+            <Ellipse Width="82" Height="82" Stroke="#57FFFFFF" Canvas.Left="69" Canvas.Top="35"/>
+            <Ellipse Width="54" Height="54" Fill="White" Canvas.Left="83" Canvas.Top="49"/>
+            <Ellipse Width="44" Height="44" Fill="#E0E8FF" Canvas.Left="88" Canvas.Top="54"/>
+            <Path Fill="#5877EE" Canvas.Left="100" Canvas.Top="65" Data="M6,4 L20,1 V16 C20,22 11,22 11,18 C11,15 14,14 17,14 V7 L9,9 V18 C9,24 0,24 0,20 C0,17 3,16 6,16 Z"/>
+            <Path Stroke="#C5CDFF" StrokeThickness="2" StrokeEndLineCap="Round" Data="M40,72 C-13,123 43,127 127,94 C205,63 228,22 170,33"/>
+            <Path Fill="#FFCA76" Data="M172,0 Q175,14 186,16 Q175,18 172,32 Q169,18 158,16 Q169,14 172,0 M43,108 Q46,119 54,121 Q46,123 43,134 Q40,123 32,121 Q40,119 43,108"/>
+            <Path Stroke="#A092EF" StrokeThickness="4" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M183,110 V93 L196,98 M36,43 V29 L47,33"/>
+            <Ellipse Width="13" Height="10" Fill="#A092EF" Canvas.Left="172" Canvas.Top="105"/>
+            <Ellipse Width="12" Height="9" Fill="#A092EF" Canvas.Left="26" Canvas.Top="39"/>
+          </Canvas>
+          <TextBlock Name="Headline" FontSize="21" FontWeight="SemiBold" TextAlignment="Center" Text="想演奏哪首歌？"/>
+          <TextBlock Name="Hint" Foreground="{StaticResource Muted}" TextAlignment="Center" Margin="0,9,0,20" Text="输入歌名或歌手，先试听，再把喜欢的版本导入曲库。"/>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+            <Button Style="{StaticResource Seed}" Click="Suggestion" Content="团子大家族"/>
+            <Button Style="{StaticResource Seed}" Click="Suggestion" Content="小星星"/>
+            <Button Style="{StaticResource Seed}" Click="Suggestion" Content="天空之城"/>
+            <Button Style="{StaticResource Seed}" Click="Suggestion" Content="久石让"/>
+          </StackPanel>
+        </StackPanel>
+        <DockPanel Name="ResultPane" Visibility="Collapsed">
+          <DockPanel DockPanel.Dock="Top" Margin="10,0,8,10">
+            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+              <Button Style="{StaticResource Small}" Click="PageClick" Name="Previous" Content="上一页"/>
+              <TextBlock Name="PageInfo" Margin="14,0" FontSize="13" VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
+              <Button Style="{StaticResource Small}" Click="PageClick" Name="Next" Content="下一页"/>
+            </StackPanel>
+            <TextBlock Name="ResultSummary" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold"/>
+          </DockPanel>
+          <Border DockPanel.Dock="Top" CornerRadius="8" Background="#F5F8FD" Padding="12,8,24,8">
+            <Grid TextElement.FontSize="12" TextElement.Foreground="#657B9F">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="39"/><ColumnDefinition Width="1.35*"/><ColumnDefinition Width=".91*"/>
+                <ColumnDefinition Width="*"/><ColumnDefinition Width="65"/><ColumnDefinition Width="182"/>
+              </Grid.ColumnDefinitions>
+              <TextBlock>#</TextBlock><TextBlock Grid.Column="1">歌曲</TextBlock><TextBlock Grid.Column="2">歌手</TextBlock>
+              <TextBlock Grid.Column="3">专辑</TextBlock><TextBlock Grid.Column="4">时长</TextBlock><TextBlock Grid.Column="5" HorizontalAlignment="Center">操作</TextBlock>
+            </Grid>
+          </Border>
+          <ScrollViewer Name="Scroller" VerticalScrollBarVisibility="Visible" HorizontalScrollBarVisibility="Disabled" Margin="0,4,0,0" Focusable="False"
+                        SizeChanged="FitResults" PreviewMouseWheel="ScrollRows">
+            <ItemsControl Name="Rows" Tag="55" ItemTemplate="{StaticResource ResultRow}"/>
+          </ScrollViewer>
+        </DockPanel>
+      </Grid>
+    </Border>
+  </DockPanel>
+</UserControl>

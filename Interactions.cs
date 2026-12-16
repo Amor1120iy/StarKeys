@@ -63,7 +63,12 @@ public partial class Studio {
  }
  void WireInput(){
    PreviewKeyDown+=(_,e)=>{
-     if(!DialogOpen && e.Key==Key.V && Keyboard.Modifiers==ModifierKeys.Control && job==null){
+     if(!DialogOpen && Searching && e.Key==Key.Escape){
+       e.Handled=true;
+       if(Search.Busy)Search.Stop();else ShowLibrary();
+       return;
+     }
+     if(!DialogOpen && !Search.Query.IsKeyboardFocusWithin && e.Key==Key.V && Keyboard.Modifiers==ModifierKeys.Control && job==null){
        try{if(Clipboard.ContainsFileDropList()){e.Handled=true;ImportDrop(Clipboard.GetFileDropList().Cast<string>().ToArray());}}
        catch(COMException){Say("无法读取文件列表，请重新复制音乐文件");}
      }

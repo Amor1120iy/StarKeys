@@ -42,6 +42,7 @@ static class Checks {
      var encoder=new System.Windows.Media.Imaging.PngBitmapEncoder();encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
      using(var file=File.Create("preview.png"))encoder.Save(file);
      CheckControls(ui,content,log);
+     OfflineSearchChecks.Run(ui,Click,log);
      if(Studio.MusicFiles([@"C:\demo\a.FLAC",@"C:\demo\A.flac",@"D:\music\b.mp3",@"D:\docs\x.txt",@"D:\music\c.mp4"]).Length!=3)throw new Exception("drop filtering");
      var sample=new Song("茶太 · 团子大家族（全曲 100拍）",[new(0,400,0)],[new(0,400,0)]);
      if(File.Exists(sample.Name+".json"))sample=System.Text.Json.JsonSerializer.Deserialize<Song>(File.ReadAllText(sample.Name+".json"))!;
@@ -78,6 +79,13 @@ static class Checks {
        var path=Path.Combine(Environment.CurrentDirectory,$"sample{mode}.wav");
        File.WriteAllBytes(path,stream.ToArray());
        var song=Music.Read(path,default,_=>{});
+       if(mode==0){
+         using var shortAudio=new MediaFoundationReader(path);
+         try{
+           Music.Read(shortAudio,"片段",default,_=>{},minimumSeconds:120);
+           throw new Exception("Accepted partial audio");
+         }catch(InvalidDataException){log.Add("Partial audio rejected after decode");}
+       }
        var track=song.Track(mode);
        log.Add(string.Join(",",track.Select(x=>$"{x.Ms}:{x.Key}")));
        foreach(var n in notes)if(!track.Any(t=>t.Key==n.Key && t.Ms<=n.Ms+300 && t.Ms+t.Length>n.Ms+300))throw new Exception("pitch "+n.Key);

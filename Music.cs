@@ -47,15 +47,21 @@ static partial class Music {
  }
  public static Song Read(string path,CancellationToken ct,Action<int> progress,bool arrange=true){
    using var input=new MediaFoundationReader(path);
-   if(input.TotalTime.TotalMinutes>15)throw new Exception("请导入 15 分钟以内的音频");
+   return Read(input,Path.GetFileNameWithoutExtension(path),ct,progress,arrange);
+ }
+ internal static Song Read(MediaFoundationReader input,string name,CancellationToken ct,Action<int> progress,bool arrange=true,double minimumSeconds=0){
+   if(input.TotalTime.TotalMinutes>15)throw new InvalidDataException("请导入 15 分钟以内的音频");
    using var res=new MediaFoundationResampler(input,new WaveFormat(Rate,16,1));
    var bytes=new byte[Rate*2]; var data=new List<float>();
    int n;
    while((n=res.Read(bytes,0,bytes.Length))>0){
      ct.ThrowIfCancellationRequested();
-     if(data.Count>Rate*900)throw new Exception("音频过长");
+     if(data.Count+n/2>Rate*900)throw new InvalidDataException("请导入 15 分钟以内的音频");
      for(int i=0;i+1<n;i+=2)data.Add(BitConverter.ToInt16(bytes,i)/32768f);
    }
+   // A truncated MP3 can still advertise the full track duration in its header.
+   if(data.Count/(double)Rate<minimumSeconds)
+     throw new InvalidDataException("音频不完整，请换个版本或导入本地文件。");
    var raw=data.ToArray();var a=new Complex[N];var frames=new List<Frame>();
    for(int i=0;i<raw.Length;i+=Hop){
      ct.ThrowIfCancellationRequested();
@@ -64,7 +70,7 @@ static partial class Music {
    }
    if(frames.Count<3)throw new Exception("音频太短");
    double gate=Max(.0003,frames.Max(f=>f.Energy)*.032);
-   if(arrange)return Arrange(Path.GetFileNameWithoutExtension(path),frames,gate,ct,progress);
+   if(arrange)return Arrange(name,frames,gate,ct,progress);
    int[] pitches=frames.Select(f=>f.Energy<gate?-1:f.Pitch).ToArray();
    // Remove isolated pitch changes but retain attacks after a short decay.
    var clean=(int[])pitches.Clone();
@@ -97,7 +103,7 @@ static partial class Music {
      else chords.Add(new(i*40,len,key));
    }
    if(lead.Count==0 || chords.Count==0)throw new Exception("未检测到稳定音高，请尝试更清晰的旋律");
-   return new(Path.GetFileNameWithoutExtension(path),lead.ToArray(),chords.ToArray());
+   return new(name,lead.ToArray(),chords.ToArray());
  }
  public static MemoryStream Render(Note[] notes,int mode,double speed,bool legato=true){
    var output=new MemoryStream();

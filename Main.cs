@@ -26,6 +26,7 @@ public partial class Studio:Window {
      return;
    }
    var app=new Application();
+   if(args.Length==1 && args[0]=="--check-online"){OnlineChecks.Run();return;}
    if(args.Contains("--status")){foreach(var w in Stage.Windows())Console.WriteLine($"{w.Title}: mismatch={Access.Mismatch(w.Handle)}");return;}
    if(args.Length>=3 && args[0]=="--check"){Checks.Run(args);return;}
    if(!args.Contains("--desktop") && DesktopLaunch.Elevated() && DesktopLaunch.Open(MusicFiles(args)))return;
@@ -48,6 +49,10 @@ public partial class Studio:Window {
  internal Studio(string? libraryPath){
    if(libraryPath!=null)dir=libraryPath;
    InitializeComponent();
+   Search.ImportRequested+=AnalyzeOnline;
+   OnlineSource.SelectionChanged+=(_,_)=>Search.ChangeSource(OnlineSource.SelectedIndex==1?"tencent":"netease");
+   OnlineQuality.SelectionChanged+=(_,_)=>Search.ChangeQuality(OnlineQuality.SelectedIndex switch{0=>"standard",2=>"lossless",_=>"exhigh"});
+   Search.StatusChanged+=text=>{if(Searching)Status.Text=text;};
    Library.SelectionChanged+=(_,_)=>Draw();
    Track.SelectionChanged+=(_,_)=>Draw();
    Mode.SelectionChanged+=(_,_)=>{if(Mode.SelectedIndex>0)Track.SelectedIndex=Mode.SelectedIndex-1;};
@@ -58,13 +63,18 @@ public partial class Studio:Window {
      ConfigureFileDrop();
      HwndSource.FromHwnd(handle).AddHook((nint h,int msg,nint id,nint l,ref bool done)=>{
        if(msg==FileDropMessage && shellDrop){done=true;ShellFiles(id);return 0;}
-       if(msg==786){done=true;if(DialogOpen){if(id==10)job?.Cancel();return 0;}if(id==9 && job==null)Run(this,new());else job?.Cancel();}
+       if(msg==786){
+         done=true;
+         if(Searching){if(id==10)Search.Stop();return 0;}
+         if(DialogOpen){if(id==10)job?.Cancel();return 0;}
+         if(id==9 && job==null)Run(this,new());else job?.Cancel();
+       }
        return 0;
      });
      foreach(int i in new[]{9,10})if(!RegisterHotKey(handle,i,0x4000,(uint)(111+i)))Say($"F{i} 已被占用，请使用界面按钮");
    };
    Closing+=(_,e)=>{if(job!=null){e.Cancel=true;job.Cancel();Say("正在停止，停止后可关闭窗口");}};
-   Closed+=(_,_)=>{Performer.Close();UnregisterHotKey(handle,9);UnregisterHotKey(handle,10);};
+   Closed+=(_,_)=>{Search.Stop();Performer.Close();UnregisterHotKey(handle,9);UnregisterHotKey(handle,10);};
    Library.Items.Add(Duet.Reference);
    int[] verse=[0,0,4,4,5,5,4,3,3,2,2,1,1,0];
    int[] bridge=[4,4,3,3,2,2,1];
@@ -81,7 +91,7 @@ public partial class Studio:Window {
      }catch{Say("曲谱读取失败 "+Path.GetFileName(path));}
    }catch(Exception e){Say(e.Message);}
    Library.SelectedIndex=0;Refresh(this,new());
-   Say(DesktopLaunch.Elevated()?"管理员窗口 · 建议用普通权限启动":"星奏 1.8 · 可拖入音乐");
+   Say(DesktopLaunch.Elevated()?"管理员窗口 · 建议用普通权限启动":"星奏 1.9.1 · 可拖入音乐或在线搜索");
  }
  void Say(string s){
    try{File.AppendAllText(Path.Combine(dir,"run.log"),$"{DateTime.Now:MM-dd HH:mm:ss} {s}\n");}catch{}
@@ -126,6 +136,7 @@ public partial class Studio:Window {
  static readonly Brush PadIdle=Ink("#EEF3FF"),PadPlaying=Ink("#FFE29A");
  void SetRunning(bool running,string activity="空闲"){
    Status.Text=activity;
+   OnlineNav.IsEnabled=!running;
    RunLabel.Text=running?"停止任务":"开始任务";
    System.Windows.Automation.AutomationProperties.SetName(Start,RunLabel.Text);
    RunGlyph.Data=Geometry.Parse(running?"M0,0 H12 V12 H0 Z":"M1,1 Q1,-.5 2.5,.3 L13,6 Q14.5,7 13,8 L2.5,13.7 Q1,14.5 1,13 Z");
@@ -234,11 +245,36 @@ public partial class Studio:Window {
    });
  }
  void Import(object sender,RoutedEventArgs e){
+   if(Searching)Search.Stop();
    var d=new OpenFileDialog{Multiselect=true,Filter="音乐和视频|*.wav;*.mp3;*.m4a;*.flac;*.mp4;*.aac;*.wma"};
-   if(d.ShowDialog()==true)Analyze(d.FileNames);
+   if(d.ShowDialog(this)==true)Analyze(d.FileNames);
+ }
+ void SaveScore(Song s){
+   string original=s.Name;int serial=2;
+   while(Library.Items.Cast<Song>().Any(x=>string.Equals(x.Name,s.Name,StringComparison.OrdinalIgnoreCase))||File.Exists(FileFor(s)))
+     s=s with{Name=original+" ("+(serial++)+")"};
+   using(var file=new FileStream(FileFor(s),FileMode.CreateNew,FileAccess.Write))JsonSerializer.Serialize(file,s);
+   Library.Items.Add(s);Library.SelectedItem=s;Library.ScrollIntoView(s);
+   Say("已保存双轨曲谱 · "+s.Name+(s.Arranged?"（已规整）":""));
+ }
+ void AnalyzeOnline(OnlineAudio audio){
+   if(job!=null || !Searching || !audio.Track.CanImport)return;
+   ShowLibrary();
+   var track=audio.Track;
+   bool arrange=AutoArrange.IsChecked==true;
+   Work("识谱",async ct=>{
+     Say("正在识谱 · "+track.Name);Bar.Value=0;
+     var song=await Task.Run(()=>{
+       using var source=audio.Open();
+       return Music.Read(source,track.Name,ct,p=>Dispatcher.BeginInvoke(()=>Bar.Value=p),arrange,track.MinimumSeconds);
+     },ct);
+     ct.ThrowIfCancellationRequested();
+     SaveScore(song);
+   });
  }
  void Analyze(string[] files){
    if(job!=null)return;
+   ShowLibrary();
    bool autoArrange=AutoArrange.IsChecked==true;
    Work("识谱",async ct=>{
      int imported=0;
@@ -252,10 +288,7 @@ public partial class Studio:Window {
          }
          var s=await Task.Run(()=>Music.Read(f,ct,p=>Dispatcher.BeginInvoke(()=>Bar.Value=p),autoArrange),ct);
          ct.ThrowIfCancellationRequested();
-         string original=s.Name;int serial=2;
-         while(Library.Items.Cast<Song>().Any(x=>x.Name==s.Name)||File.Exists(FileFor(s)))s=s with{Name=original+" ("+(serial++)+")"};
-         File.WriteAllText(FileFor(s),JsonSerializer.Serialize(s));
-         imported++;Library.Items.Add(s);Library.SelectedItem=s;Library.ScrollIntoView(s);Say("已保存双轨曲谱 · "+s.Name+(s.Arranged?"（已规整）":""));
+         SaveScore(s);imported++;
        }catch(Exception ex)when(ex is not OperationCanceledException){
          if(files.Length==1)throw;Say(Path.GetFileName(f)+" · "+ex.Message);
        }
@@ -291,6 +324,39 @@ public partial class Studio:Window {
      Say(m<0?"截图未匹配":m==0?"截图识别 · 竖笛":"截图识别 · 尤克里里");
    }catch(Exception ex){Say(ex.Message);}
  }
- void Home(object sender,RoutedEventArgs e){if(job==null){Draw();Refresh(sender,e);}}
- void Help(object sender,RoutedEventArgs e)=>Prompt("使用说明","1. 请先在游戏中拿起乐器，直到出现七个音键。将音乐或含音轨的 MP4 拖入窗口，或点击导入区选择文件，默认自动规整旋律与和弦。关闭「导入时自动规整」可使用旧版识谱。\n2. 选择曲谱后点击「试听」。关闭「双声部合奏」可以单独听旋律或和弦。\n3. 先点游戏试音，确认 A 键亮起后点击开始任务或按 F9。保持游戏前台，F10 停止。\n\n推荐 16:9 窗口、默认界面缩放。自动识谱会折叠八度并简化半音，复杂混音可能有误。\n请先确认游戏允许使用按键自动化。");
+ bool Searching=>OnlinePage.Visibility==Visibility.Visible;
+ void OpenOnline(object sender,RoutedEventArgs e){
+   if(job!=null)return;
+   if(!Searching){
+     PlayerPage.Visibility=Visibility.Collapsed;
+     OnlinePage.Visibility=Visibility.Visible;
+     HomeNav.Tag=null;OnlineNav.Tag="current";
+     Status.Text="在线搜索";
+   }
+   Search.Query.Focus();Search.Query.SelectAll();
+ }
+ void ClearRecent(object sender,RoutedEventArgs e)=>Search.Recent.Clear();
+ void SearchRecent(object sender,RoutedEventArgs e)=>Search.Find((string)((Button)sender).DataContext);
+ void ShowLibrary(){
+   if(!Searching)return;
+   Search.Stop();
+   OnlinePage.Visibility=Visibility.Collapsed;
+   PlayerPage.Visibility=Visibility.Visible;
+   OnlineNav.Tag=null;HomeNav.Tag="current";
+   Status.Text="空闲";
+   HomeNav.Focus();
+ }
+ void Home(object sender,RoutedEventArgs e){
+   if(job!=null)return;
+   if(Searching)ShowLibrary();
+   else{Draw();Refresh(sender,e);}
+ }
+ void Help(object sender,RoutedEventArgs e){
+   if(Searching){
+     Search.Stop();
+     Prompt("在线搜索","输入歌名或歌手，按回车搜索。点击「试听」播放原曲，可暂停或拖动进度条。按 F10 停止，Esc 取消当前操作或返回曲库。\n\n点击「导入识谱」即可把旋律和和弦加入「我的曲谱」。只处理你有权使用的完整音频，最长 15 分钟、最大 96 MB。若没有公开音源，可换个版本或从右上角导入本地文件。\n\n在顶部选择网易云音乐或 QQ 音乐和音质。搜索词和歌曲 ID 会发给 Mutool，播放时显示实际音质。在线音频只在内存中临时使用，退出星奏后最近搜索会清空。");
+     return;
+   }
+   Prompt("使用说明","1. 请先在游戏中拿起乐器，直到出现七个音键。将音乐或含音轨的 MP4 拖入窗口，或点击导入区选择文件，默认自动规整旋律与和弦。关闭「导入时自动规整」可使用旧版识谱。\n2. 选择曲谱后点击「试听」。关闭「双声部合奏」可以单独听旋律或和弦。\n3. 先点游戏试音，确认 A 键亮起后点击开始任务或按 F9。保持游戏前台，F10 停止。\n\n推荐 16:9 窗口、默认界面缩放。自动识谱会折叠八度并简化半音，复杂混音可能有误。\n请先确认游戏允许使用按键自动化。");
+ }
 }
