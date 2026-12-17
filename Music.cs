@@ -10,6 +10,9 @@ using static System.Math;
 
 record Note(int Ms,int Length,int Key);
 record Song(string Name, Note[] Melody,Note[] Chords){
+ // Additional octave information for the eight floor tiles. The seven game keys stay unchanged.
+ [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+ public int[]? HighDo { get; init; }
  public double? Bpm { get; init; }
  public bool Arranged { get; init; }
  public override string ToString()=>Name;
@@ -103,7 +106,23 @@ static partial class Music {
      else chords.Add(new(i*40,len,key));
    }
    if(lead.Count==0 || chords.Count==0)throw new Exception("未检测到稳定音高，请尝试更清晰的旋律");
-   return new(name,lead.ToArray(),chords.ToArray());
+   return WithOctave(new(name,lead.ToArray(),chords.ToArray()),frames,0);
+ }
+ static Song WithOctave(Song song,List<Frame> frames,int root){
+   var register=new int?[song.Melody.Length];
+   for(int i=0;i<register.Length;i++){
+     var n=song.Melody[i];
+     int[] evidence=frames.Skip(n.Ms/40).Take(Math.Max(2,n.Length/40)).Select(f=>f.Pitch)
+       .Where(p=>p>=0 && Nearest(p,root)==n.Key)
+       .Select(p=>(int)Round((p-root-Scale[n.Key])/12.0)).Order().ToArray();
+     if(evidence.Length>0)register[i]=evidence[evidence.Length/2];
+   }
+   var votes=register.Select((oct,i)=>(oct,key:song.Melody[i].Key)).Where(x=>x.oct!=null).ToArray();
+   if(votes.Length==0)return song;
+   // Count an upper tonic in both possible octave windows.
+   int low=Enumerable.Range(0,9).Reverse().MaxBy(k=>votes.Count(x=>x.oct==k || x.oct==k+1&&x.key==0));
+   int[] high=Enumerable.Range(0,register.Length).Where(i=>song.Melody[i].Key==0 && register[i]>low).ToArray();
+   return song with {HighDo=high};
  }
  public static MemoryStream Render(Note[] notes,int mode,double speed,bool legato=true){
    var output=new MemoryStream();

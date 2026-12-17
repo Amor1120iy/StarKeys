@@ -143,7 +143,7 @@ static partial class Music {
    }
    if(lead.Count==0 || harmony.Count==0)throw new Exception("未检测到稳定音高，请尝试更清晰的旋律");
    progress(100);
-   return new(name,lead.ToArray(),harmony.ToArray()){Bpm=pulse?.Bpm,Arranged=true};
+   return WithOctave(new(name,lead.ToArray(),harmony.ToArray()){Bpm=pulse?.Bpm,Arranged=true},frames,root);
  }
 }
 

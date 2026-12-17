@@ -1,0 +1,171 @@
+<UserControl x:Class="TileStudio" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:"
+    FontFamily="Microsoft YaHei UI" FontSize="14" Foreground="#1B3054" Focusable="True">
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Theme.xaml"/></ResourceDictionary.MergedDictionaries>
+      <Style TargetType="TextBlock" x:Key="Caption">
+        <Setter Property="VerticalAlignment" Value="Center"/><Setter Property="Foreground" Value="#546889"/>
+        <Setter Property="FontSize" Value="13"/><Setter Property="Margin" Value="0,0,9,0"/>
+      </Style>
+      <Style TargetType="Button" x:Key="Mini" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="Margin" Value="6,0,0,0"/><Setter Property="MinHeight" Value="29"/>
+        <Setter Property="FontSize" Value="13"/><Setter Property="Padding" Value="10,3"/>
+      </Style>
+      <Style x:Key="VolumePart" TargetType="RepeatButton">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RepeatButton">
+          <Border Background="Transparent"><Border Height="4" CornerRadius="2" Background="{TemplateBinding Background}"/></Border>
+        </ControlTemplate></Setter.Value></Setter>
+      </Style>
+      <Style TargetType="TextBox">
+        <Setter Property="Height" Value="32"/><Setter Property="Width" Value="59"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="HorizontalContentAlignment" Value="Center"/>
+        <Setter Property="FontSize" Value="13"/><Setter Property="Background" Value="#F9FBFF"/>
+        <Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="Padding" Value="4,1"/>
+        <Setter Property="BorderBrush" Value="#D9E3F3"/>
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
+          <Border Background="{TemplateBinding Background}" BorderThickness="1" CornerRadius="8" BorderBrush="{TemplateBinding BorderBrush}">
+            <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center"/>
+          </Border>
+        </ControlTemplate></Setter.Value></Setter>
+        <Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="#6784FA"/></Trigger></Style.Triggers>
+      </Style>
+    </ResourceDictionary>
+  </UserControl.Resources>
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Background="White" BorderThickness="0,0,0,1" BorderBrush="{StaticResource Line}" Height="62" Padding="21,0">
+      <DockPanel VerticalAlignment="Center">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Height="36">
+          <Button Name="ImportButton" Foreground="#315ADB" ToolTip="选择 MIDI、音频或带音轨的 MP4，也可直接拖到窗口">
+            <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M2,4 Q2,2 4,2 H8 L11,5 H18 Q20,5 20,7 V16 Q20,18 18,18 H4 Q2,18 2,16 Z M3,8 H19"/>
+            <TextBlock>导入 MIDI / 音乐</TextBlock></StackPanel>
+          </Button>
+          <Button Name="CopyButton" Margin="10,0" Content="复制铺设表" ToolTip="复制带坐标和材料数量的文字表格  Ctrl+C"/>
+          <Button Name="ExportButton" Background="{StaticResource PrimaryFill}" BorderThickness="0" Foreground="White" FontWeight="SemiBold" ToolTip="导出高清铺设蓝图  Ctrl+S">
+            <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M10,1 V13 M5,8 L10,13 L15,8 M2,13 V18 H18 V13"/>
+              <TextBlock>导出蓝图 PNG</TextBlock>
+            </StackPanel>
+          </Button>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <TextBlock FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center">音乐地砖</TextBlock>
+          <TextBlock Style="{StaticResource Caption}" Margin="16,0,0,0">拖入音乐或从曲库选歌，照图铺设</TextBlock>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+    <Grid Margin="18,14,18,13">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <Border Style="{StaticResource Card}">
+        <StackPanel>
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+              <TextBlock Style="{StaticResource Caption}" Margin="15,0,8,0">音轨</TextBlock>
+              <ComboBox Name="TrackBox" Width="125" AutomationProperties.Name="地砖音轨"/>
+              <TextBlock Style="{StaticResource Caption}" Margin="15,0,8,0">片段（秒）</TextBlock>
+              <TextBox Name="ClipStart" Text="0" MaxLength="7" ToolTip="起始秒数" AutomationProperties.Name="开始时间"/>
+              <TextBlock Style="{StaticResource Caption}" Margin="6,0">至</TextBlock>
+              <TextBox Name="ClipEnd" Text="" MaxLength="7" ToolTip="结束秒数，留空表示到结尾" AutomationProperties.Name="结束时间"/>
+              <Button Name="ApplyClip" Style="{StaticResource Mini}" Content="应用" ToolTip="截取乐段，首音作为 0 格"/>
+              <Button Name="ResetClip" Style="{StaticResource Mini}" Content="全曲"/>
+            </StackPanel>
+            <TextBlock Style="{StaticResource Caption}">曲谱</TextBlock>
+            <ComboBox Name="SourceBox" AutomationProperties.Name="选择地砖曲谱" ToolTip="{Binding SelectedItem,RelativeSource={RelativeSource Self}}"/>
+          </DockPanel>
+          <DockPanel Margin="0,11,0,0">
+            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+              <CheckBox Name="Half" IsChecked="True" ToolTip="启用 0.5 格定位，每砖宽度仍为 1 格">半格</CheckBox>
+              <CheckBox Name="Dual" Margin="17,0,0,0" ToolTip="副排使用同拍的和声音符，沿两排的接缝移动">双排</CheckBox>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Style="{StaticResource Caption}">速度</TextBlock>
+              <ComboBox Name="Motion" Width="144" SelectedIndex="0" AutomationProperties.Name="移动速度">
+                <ComboBoxItem>走路 3.85s/20格</ComboBoxItem><ComboBoxItem>跑步 2.70s/20格</ComboBoxItem>
+              </ComboBox>
+              <TextBlock Style="{StaticResource Caption}" Margin="14,0,8,0">格/拍</TextBlock>
+              <ComboBox Name="Density" Width="110" AutomationProperties.Name="每拍格数"/>
+              <TextBlock Style="{StaticResource Caption}" Margin="14,0,8,0">移调</TextBlock>
+              <ComboBox Name="PitchShift" Width="105" AutomationProperties.Name="半音移调"/>
+              <TextBlock Style="{StaticResource Caption}" Margin="14,0,8,0">选音</TextBlock>
+              <ComboBox Name="Voicing" Width="106" SelectedIndex="0" AutomationProperties.Name="旋律选择">
+                <ComboBoxItem>智能旋律</ComboBoxItem><ComboBoxItem>最高音</ComboBoxItem><ComboBoxItem>最响音</ComboBoxItem><ComboBoxItem>最低音</ComboBoxItem>
+              </ComboBox>
+            </StackPanel>
+          </DockPanel>
+          <DockPanel Name="MidiTools" Margin="0,9,0,0" Visibility="Collapsed">
+            <CheckBox Name="Simulate" IsChecked="True" DockPanel.Dock="Right" IsEnabled="{Binding IsChecked,ElementName=Dual}" ToolTip="将黑键近似为相邻两块白键同时发声">双排模拟半音</CheckBox>
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Style="{StaticResource Caption}">音域</TextBlock>
+              <ComboBox Name="Lower" Width="108" AutomationProperties.Name="音域下限"/>
+              <TextBlock Style="{StaticResource Caption}" Margin="6,0">至</TextBlock>
+              <ComboBox Name="Upper" Width="108" AutomationProperties.Name="音域上限"/>
+              <Button Name="Octave" Style="{StaticResource Mini}" Content="选主旋律八度" ToolTip="保留最集中的 12 个半音及高八度主音"/>
+              <Button Name="AllPitches" Style="{StaticResource Mini}" Content="全部音域"/>
+            </StackPanel>
+          </DockPanel>
+        </StackPanel>
+      </Border>
+      <Border Grid.Row="1" Style="{StaticResource Card}">
+        <Grid>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+              <Button Name="ZoomOut" Style="{StaticResource Mini}" Content="−" ToolTip="缩小"/>
+              <Button Name="ZoomIn" Style="{StaticResource Mini}" Content="＋" ToolTip="放大"/>
+              <Button Name="FromHere" Style="{StaticResource Mini}" Content="从选中处听" ToolTip="从选中格开始试听  Enter"/>
+              <Button Name="Play" Style="{StaticResource Mini}" Background="#EAF0FF" Foreground="#315ADB" BorderThickness="0" FontWeight="SemiBold" Content="试听踩砖" ToolTip="播放或暂停  空格"/>
+              <Button Name="StopButton" Style="{StaticResource Mini}" Content="停止" ToolTip="停止试听  Esc"/>
+            </StackPanel>
+            <TextBlock FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center">铺设预览</TextBlock>
+            <TextBlock Name="Counts" FontWeight="SemiBold" Foreground="#365BD7" VerticalAlignment="Center" Margin="14,0,0,0"/>
+          </DockPanel>
+          <TextBlock Grid.Row="1" Name="Info" Style="{StaticResource Caption}" Margin="0,6,0,0" TextTrimming="CharacterEllipsis"/>
+          <local:TileStrip x:Name="Board" Grid.Row="2" Focusable="True" Cursor="Hand" ClipToBounds="True" AutomationProperties.Name="地砖编辑画布"/>
+          <ScrollBar Grid.Row="3" Name="Pan" Orientation="Horizontal" Minimum="0" SmallChange="2" Height="12" Margin="55,1,0,3"/>
+          <DockPanel Grid.Row="4" Margin="1,3,0,0">
+            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" Margin="14,0,0,0" ToolTip="仅调节音乐地砖试听音量">
+              <TextBlock Style="{StaticResource Caption}" FontSize="12">试听音量</TextBlock>
+              <Slider Name="VolumeSlider" Minimum="0" Maximum="100" Value="55" Width="112" Height="20"
+                      IsMoveToPointEnabled="True" IsSnapToTickEnabled="True" TickFrequency="1" LargeChange="10"
+                      Cursor="Hand" AutomationProperties.Name="地砖试听音量" FocusVisualStyle="{StaticResource Ring}">
+                <Slider.Template>
+                  <ControlTemplate TargetType="Slider">
+                    <Grid Background="Transparent">
+                      <Track Name="PART_Track">
+                        <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource VolumePart}" Background="#5876F4" Command="Slider.DecreaseLarge"/></Track.DecreaseRepeatButton>
+                        <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource VolumePart}" Background="#DDE7F7" Command="Slider.IncreaseLarge"/></Track.IncreaseRepeatButton>
+                        <Track.Thumb><Thumb Width="13" Height="13"><Thumb.Template><ControlTemplate TargetType="Thumb">
+                          <Ellipse Fill="White" Stroke="#526EF0" StrokeThickness="3"/>
+                        </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+                      </Track>
+                    </Grid>
+                  </ControlTemplate>
+                </Slider.Template>
+              </Slider>
+              <TextBlock Text="{Binding ElementName=VolumeSlider,Path=Value,StringFormat={}{0:0}%}" FontSize="12" Width="40"
+                         Foreground="#3859C7" TextAlignment="Right" VerticalAlignment="Center"/>
+            </StackPanel>
+            <TextBlock Name="Hint" Foreground="#526A98" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="12"/>
+          </DockPanel>
+        </Grid>
+      </Border>
+      <Border Style="{StaticResource Card}" Grid.Row="2" Margin="0">
+        <StackPanel>
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+              <Button Style="{StaticResource Mini}" Content="左移" Name="BackStep"/>
+              <Button Style="{StaticResource Mini}" Content="右移" Name="NextStep"/>
+              <Button Style="{StaticResource Mini}" Content="插入空位" Name="InsertGap"/>
+              <Button Style="{StaticResource Mini}" Content="收起空位" Name="RemoveGap"/>
+              <Button Style="{StaticResource Mini}" Content="删除" Name="Erase"/>
+              <Button Style="{StaticResource Mini}" Content="撤销" Name="Undo" ToolTip="Ctrl+Z"/>
+              <Button Style="{StaticResource Mini}" Content="重做" Name="Redo" ToolTip="Ctrl+Y"/>
+            </StackPanel>
+            <TextBlock Name="Selection" Foreground="#344D7B" VerticalAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+          </DockPanel>
+          <UniformGrid Name="Keys" Rows="1" Columns="8" Margin="-4,10,-4,0" Height="61"/>
+        </StackPanel>
+      </Border>
+    </Grid>
+  </DockPanel>
+</UserControl>

@@ -26,6 +26,7 @@ public partial class Studio:Window {
      return;
    }
    var app=new Application();
+   if(args.Length==1 && args[0]=="--check-tiles"){TileChecks.Run();return;}
    if(args.Length==1 && args[0]=="--check-online"){OnlineChecks.Run();return;}
    if(args.Contains("--status")){foreach(var w in Stage.Windows())Console.WriteLine($"{w.Title}: mismatch={Access.Mismatch(w.Handle)}");return;}
    if(args.Length>=3 && args[0]=="--check"){Checks.Run(args);return;}
@@ -49,6 +50,8 @@ public partial class Studio:Window {
  internal Studio(string? libraryPath){
    if(libraryPath!=null)dir=libraryPath;
    InitializeComponent();
+   TilePage.ImportRequested+=()=>Import(this,new());
+   TilePage.StatusChanged+=text=>{if(Tiling)Status.Text=text;};
    Search.ImportRequested+=AnalyzeOnline;
    OnlineSource.SelectionChanged+=(_,_)=>Search.ChangeSource(OnlineSource.SelectedIndex==1?"tencent":"netease");
    OnlineQuality.SelectionChanged+=(_,_)=>Search.ChangeQuality(OnlineQuality.SelectedIndex switch{0=>"standard",2=>"lossless",_=>"exhigh"});
@@ -65,6 +68,7 @@ public partial class Studio:Window {
        if(msg==FileDropMessage && shellDrop){done=true;ShellFiles(id);return 0;}
        if(msg==786){
          done=true;
+         if(Tiling){if(id==10)TilePage.Stop();return 0;}
          if(Searching){if(id==10)Search.Stop();return 0;}
          if(DialogOpen){if(id==10)job?.Cancel();return 0;}
          if(id==9 && job==null)Run(this,new());else job?.Cancel();
@@ -74,7 +78,7 @@ public partial class Studio:Window {
      foreach(int i in new[]{9,10})if(!RegisterHotKey(handle,i,0x4000,(uint)(111+i)))Say($"F{i} 已被占用，请使用界面按钮");
    };
    Closing+=(_,e)=>{if(job!=null){e.Cancel=true;job.Cancel();Say("正在停止，停止后可关闭窗口");}};
-   Closed+=(_,_)=>{Search.Stop();Performer.Close();UnregisterHotKey(handle,9);UnregisterHotKey(handle,10);};
+   Closed+=(_,_)=>{TilePage.Stop();Search.Stop();Performer.Close();UnregisterHotKey(handle,9);UnregisterHotKey(handle,10);};
    Library.Items.Add(Duet.Reference);
    int[] verse=[0,0,4,4,5,5,4,3,3,2,2,1,1,0];
    int[] bridge=[4,4,3,3,2,2,1];
@@ -91,7 +95,7 @@ public partial class Studio:Window {
      }catch{Say("曲谱读取失败 "+Path.GetFileName(path));}
    }catch(Exception e){Say(e.Message);}
    Library.SelectedIndex=0;Refresh(this,new());
-   Say(DesktopLaunch.Elevated()?"管理员窗口 · 建议用普通权限启动":"星奏 1.9.1 · 可拖入音乐或在线搜索");
+   Say(DesktopLaunch.Elevated()?"管理员窗口 · 建议用普通权限启动":"星奏 1.10.2 · 可拖入音频或 MIDI");
  }
  void Say(string s){
    try{File.AppendAllText(Path.Combine(dir,"run.log"),$"{DateTime.Now:MM-dd HH:mm:ss} {s}\n");}catch{}
@@ -135,8 +139,8 @@ public partial class Studio:Window {
  }
  static readonly Brush PadIdle=Ink("#EEF3FF"),PadPlaying=Ink("#FFE29A");
  void SetRunning(bool running,string activity="空闲"){
-   Status.Text=activity;
-   OnlineNav.IsEnabled=!running;
+   Status.Text=!running && Tiling?"音乐地砖":activity;
+   OnlineNav.IsEnabled=TileNav.IsEnabled=!running;
    RunLabel.Text=running?"停止任务":"开始任务";
    System.Windows.Automation.AutomationProperties.SetName(Start,RunLabel.Text);
    RunGlyph.Data=Geometry.Parse(running?"M0,0 H12 V12 H0 Z":"M1,1 Q1,-.5 2.5,.3 L13,6 Q14.5,7 13,8 L2.5,13.7 Q1,14.5 1,13 Z");
@@ -246,7 +250,7 @@ public partial class Studio:Window {
  }
  void Import(object sender,RoutedEventArgs e){
    if(Searching)Search.Stop();
-   var d=new OpenFileDialog{Multiselect=true,Filter="音乐和视频|*.wav;*.mp3;*.m4a;*.flac;*.mp4;*.aac;*.wma"};
+   var d=new OpenFileDialog{Multiselect=true,Filter="音乐、MIDI 和视频|*.wav;*.mp3;*.m4a;*.flac;*.mp4;*.aac;*.wma;*.mid;*.midi|地砖 MIDI|*.mid;*.midi"};
    if(d.ShowDialog(this)==true)Analyze(d.FileNames);
  }
  void SaveScore(Song s){
@@ -274,14 +278,20 @@ public partial class Studio:Window {
  }
  void Analyze(string[] files){
    if(job!=null)return;
+   bool returnToTiles=Tiling;
    ShowLibrary();
    bool autoArrange=AutoArrange.IsChecked==true;
    Work("识谱",async ct=>{
      int imported=0;
+     var midis=new List<TileScore>();
      for(int index=0;index<files.Length;index++){
        var f=files[index];
        Say($"正在识谱 {index+1}/{files.Length} · "+Path.GetFileName(f));Bar.Value=0;
        try{
+         if(TileMidi.IsMidi(f)){
+           midis.Add(await Task.Run(()=>TileMidi.Read(f,ct),ct));
+           imported++;Bar.Value=100;continue;
+         }
          if(autoArrange && await Task.Run(()=>Duet.IsReferenceFile(f),ct)){
            ct.ThrowIfCancellationRequested();Library.SelectedIndex=0;Library.ScrollIntoView(Duet.Reference);
            Mix.IsChecked=true;imported++;Say("已匹配《团子大家族》双声部精修谱");continue;
@@ -294,6 +304,7 @@ public partial class Studio:Window {
        }
      }
      Say($"导入完成 · 成功 {imported} 首，失败 {files.Length-imported} 首");
+     if(returnToTiles || midis.Count>0)DisplayTiles(midis);
    });
  }
  void Remove(object sender,RoutedEventArgs e){
@@ -325,8 +336,27 @@ public partial class Studio:Window {
    }catch(Exception ex){Say(ex.Message);}
  }
  bool Searching=>OnlinePage.Visibility==Visibility.Visible;
+ bool Tiling=>TilePage.Visibility==Visibility.Visible;
+ void OpenTiles(object sender,RoutedEventArgs e){
+   if(job==null && !Tiling)DisplayTiles();
+ }
+ void DisplayTiles(IEnumerable<TileScore>? additions=null){
+   if(Searching)Search.Stop();
+   PlayerPage.Visibility=OnlinePage.Visibility=Visibility.Collapsed;
+   TilePage.Visibility=Visibility.Visible;
+   HomeNav.Tag=OnlineNav.Tag=null;TileNav.Tag="current";
+   Status.Text="音乐地砖";
+   TilePage.LoadSongs(Library.Items.Cast<Song>(),Current,additions);
+   TilePage.Board.Focus();
+ }
+ void LeaveTiles(){
+   TilePage.Stop();
+   TilePage.Visibility=Visibility.Collapsed;
+   TileNav.Tag=null;
+ }
  void OpenOnline(object sender,RoutedEventArgs e){
    if(job!=null)return;
+   if(Tiling)LeaveTiles();
    if(!Searching){
      PlayerPage.Visibility=Visibility.Collapsed;
      OnlinePage.Visibility=Visibility.Visible;
@@ -338,7 +368,8 @@ public partial class Studio:Window {
  void ClearRecent(object sender,RoutedEventArgs e)=>Search.Recent.Clear();
  void SearchRecent(object sender,RoutedEventArgs e)=>Search.Find((string)((Button)sender).DataContext);
  void ShowLibrary(){
-   if(!Searching)return;
+   if(!Searching && !Tiling)return;
+   if(Tiling)LeaveTiles();
    Search.Stop();
    OnlinePage.Visibility=Visibility.Collapsed;
    PlayerPage.Visibility=Visibility.Visible;
@@ -348,10 +379,15 @@ public partial class Studio:Window {
  }
  void Home(object sender,RoutedEventArgs e){
    if(job!=null)return;
-   if(Searching)ShowLibrary();
+   if(Searching || Tiling)ShowLibrary();
    else{Draw();Refresh(sender,e);}
  }
  void Help(object sender,RoutedEventArgs e){
+   if(Tiling){
+     TilePage.Stop();
+     Prompt("音乐地砖","选择曲库里的歌，或拖入 MIDI、音频。设置走路或跑步，每拍格数会自动匹配速度。起止时间用秒，结束留空为曲末。MIDI 可选音轨和音域。\n\n从 0 格开始照图手动铺设，左边缘对准刻度。每块砖宽 1 格，半格模式可移动 0.5 格。双排时沿接缝移动。点击音砖试音，点空位后按 1–8 放置，8 为高音 Do。方向键选格，Alt + 左右键移动，Delete 删除。\n\n按空格试听，F10 停止。Ctrl + Z / Y 撤销或重做。MIDI 和编辑只在本次运行保留，退出前请导出蓝图或复制铺设表。");
+     return;
+   }
    if(Searching){
      Search.Stop();
      Prompt("在线搜索","输入歌名或歌手，按回车搜索。点击「试听」播放原曲，可暂停或拖动进度条。按 F10 停止，Esc 取消当前操作或返回曲库。\n\n点击「导入识谱」即可把旋律和和弦加入「我的曲谱」。只处理你有权使用的完整音频，最长 15 分钟、最大 96 MB。若没有公开音源，可换个版本或从右上角导入本地文件。\n\n在顶部选择网易云音乐或 QQ 音乐和音质。搜索词和歌曲 ID 会发给 Mutool，播放时显示实际音质。在线音频只在内存中临时使用，退出星奏后最近搜索会清空。");

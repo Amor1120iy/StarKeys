@@ -35,7 +35,7 @@ public partial class Studio {
  void Accept(object sender,RoutedEventArgs e){
    var action=decision;Dismiss(sender,e);action?.Invoke();
  }
- static readonly HashSet<string> Supported=new(StringComparer.OrdinalIgnoreCase){".wav",".mp3",".flac",".m4a",".aac",".wma",".mp4"};
+ static readonly HashSet<string> Supported=new(StringComparer.OrdinalIgnoreCase){".wav",".mp3",".flac",".m4a",".aac",".wma",".mp4",".mid",".midi"};
  internal static string[] MusicFiles(string[] paths)=>paths.Where(p=>!string.IsNullOrWhiteSpace(p)
    && Path.IsPathFullyQualified(p) && Supported.Contains(Path.GetExtension(p)))
    .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -44,7 +44,7 @@ public partial class Studio {
    if(DialogOpen)return;
    if(job!=null){Say("当前任务结束后可拖入音乐");return;}
    var files=MusicFiles(paths).Where(File.Exists).ToArray();
-   if(files.Length==0){Prompt("没有可导入的音乐","请拖入 MP3、WAV、FLAC、M4A、AAC、WMA 或带音轨的 MP4 文件。");return;}
+   if(files.Length==0){Prompt("没有可导入的音乐","请拖入 MIDI、MP3、WAV、FLAC、M4A、AAC、WMA 或带音轨的 MP4 文件。");return;}
    if(files.Length!=paths.Length)Say($"已跳过 {paths.Length-files.Length} 个重复、无效或不支持的文件");
    Analyze(files);
  }
@@ -63,6 +63,7 @@ public partial class Studio {
  }
  void WireInput(){
    PreviewKeyDown+=(_,e)=>{
+     if(!DialogOpen && Tiling && TilePage.Shortcut(e)){e.Handled=true;return;}
      if(!DialogOpen && Searching && e.Key==Key.Escape){
        e.Handled=true;
        if(Search.Busy)Search.Stop();else ShowLibrary();
