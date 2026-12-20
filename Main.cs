@@ -27,6 +27,7 @@ public partial class Studio:Window {
      return;
    }
    var app=new Application();
+   if(args.Length==1 && args[0]=="--check-mirror"){MirrorChecks.Run();return;}
    if(args.Length==1 && args[0]=="--check-tiles"){TileChecks.Run();return;}
    if(args.Length==1 && args[0]=="--check-online"){OnlineChecks.Run();return;}
    if(args.Contains("--status")){foreach(var w in Stage.Windows())Console.WriteLine($"{w.Title}: mismatch={Access.Mismatch(w.Handle)}");return;}
@@ -80,7 +81,7 @@ public partial class Studio:Window {
      foreach(int i in new[]{9,10})if(!RegisterHotKey(handle,i,0x4000,(uint)(111+i)))Say($"F{i} 已被占用，请使用界面按钮");
    };
    Closing+=(_,e)=>{if(job!=null){e.Cancel=true;job.Cancel();Say("正在停止，停止后可关闭窗口");}};
-   Closed+=(_,_)=>{TilePage.Stop();Search.Stop();Performer.Close();UnregisterHotKey(handle,9);UnregisterHotKey(handle,10);};
+   Closed+=(_,_)=>{updateJob?.Cancel();TilePage.Stop();Search.Stop();Performer.Close();UnregisterHotKey(handle,9);UnregisterHotKey(handle,10);};
    Library.Items.Add(Duet.Reference);
    int[] verse=[0,0,4,4,5,5,4,3,3,2,2,1,1,0];
    int[] bridge=[4,4,3,3,2,2,1];
@@ -98,7 +99,7 @@ public partial class Studio:Window {
    }catch(Exception e){Say(e.Message);}
    Library.SelectedIndex=0;Refresh(this,new());
    Say(DesktopLaunch.Elevated()?"管理员窗口 · 建议用普通权限启动":$"星奏 {Updater.CurrentText} · 可拖入音频或 MIDI");
-   Updater.CleanupStaleInBackground();
+   if(libraryPath==null)Updater.CleanupStaleInBackground();
  }
  void Say(string s){
    try{File.AppendAllText(Path.Combine(dir,"run.log"),$"{DateTime.Now:MM-dd HH:mm:ss} {s}\n");}catch{}

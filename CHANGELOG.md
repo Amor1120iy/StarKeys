@@ -1,5 +1,14 @@
 # 更新日志
 
+## [v1.12.0](https://github.com/Amor1120iy/StarKeys/releases/tag/v1.12.0) · Mirror酱更新
+
+- 左下角新增「Mirror酱更新」，可用个人 CDK 加速下载。CDK 由当前 Windows 账户加密保存，清空后保存即可移除。
+- 未填写 CDK 时仍可检查新版本，从 GitHub 下载。Mirror酱 不可用时可切换到 GitHub，GitHub 下载失败时可直接打开星奏的 Mirror酱 项目页。
+- 两个来源均校验文件大小、SHA-256、压缩包结构和程序版本。用户确认后才安装。
+- [已有 Mirror酱 CDK？前往 Mirror酱 高速下载](https://mirrorchyan.com/zh/projects?rid=StarKeys)
+
+![星奏 v1.12.0 Mirror酱更新](docs/images/starkeys-mirrorchyan-v1.12.0.png)
+
 ## [v1.11.0](https://github.com/Amor1120iy/StarKeys/releases/tag/v1.11.0) · 内置更新
 
 - 左下角新增「检查更新」。通过本项目的 GitHub 最新正式版获取 Windows x64 更新包，显示版本号、大小和发布说明，不需要手动找下载页。

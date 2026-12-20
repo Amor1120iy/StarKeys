@@ -6,13 +6,18 @@
 
 **QQ 交流群：2165084669**
 
-**[下载已发布版本 · Windows x64](https://github.com/Amor1120iy/StarKeys/releases/latest)**　·　[更新日志](CHANGELOG.md)　·　[权限与数据](#权限与数据)
+**[GitHub 下载 · Windows x64](https://github.com/Amor1120iy/StarKeys/releases/latest)**　·　[Mirror酱 高速下载](https://mirrorchyan.com/zh/projects?rid=StarKeys)　·　[更新日志](CHANGELOG.md)　·　[权限与数据](#权限与数据)
 
-## v1.11.0 内置更新
+第一次安装请下载名称以 win-x64.zip 结尾的安装包，解压后双击 StarKeys.exe。如果 GitHub 下载失败，已有 CDK 的用户可以前往 [Mirror酱 的星奏项目页](https://mirrorchyan.com/zh/projects?rid=StarKeys) 获取完整包。
 
-1. 点击左下角「检查更新」。星奏只查询本项目的 GitHub 最新正式版，有新版本时显示版本号、更新包大小和发布说明。
-2. 点击「下载并更新」。更新包从 GitHub 发布地址下载到 `%LOCALAPPDATA%\StarKeys\updates`，自动校验 SHA-256 摘要、压缩包结构和程序版本，再解压到暂存目录。
-3. 下载并校验完成后点击「立即更新」。星奏会关闭，由已校验的新版 `StarKeys.exe` 替换安装目录中的程序文件，然后重新打开并提示更新完成。
+## v1.12.0 · Mirror酱更新
+
+1. 点击左下角「Mirror酱更新」，填入个人 CDK，选择「保存并检查更新」。有可用新版本时优先使用 Mirror酱 下载。获取下载链接会消耗当日额度。
+2. CDK 可留空。点击「检查更新」时，星奏向 Mirror酱 查询正式版，未配置 CDK 时从 GitHub 获取更新包。CDK 失效时可改用 GitHub。想跳过 Mirror酱，可直接在设置窗口点「仅查 GitHub」。
+3. 核对版本和更新说明后点「下载并更新」。星奏会检查文件大小、SHA-256、压缩包结构和程序版本。校验通过后，点击「立即更新」才会替换程序并重启。
+4. 清空 CDK 后保存即可移除。CDK 由当前 Windows 用户加密保存，切换系统账户后需要重新填写。
+
+![星奏 v1.12.0 Mirror酱更新](docs/images/starkeys-mirrorchyan-v1.12.0.png)
 
 检查更新只在点击按钮时进行，不会后台轮询或自动安装。下载可以取消；下载、校验或解压失败不会改动程序目录。替换文件时若出错会尝试恢复旧文件。个人曲谱在独立的 `%LOCALAPPDATA%\StarKeys` 目录，不会被更新覆盖；音乐地砖的未导出编辑不会保留。安装目录需要管理员权限时，Windows 会请求 UAC 授权。
 
@@ -53,7 +58,8 @@
 | 功能 | 使用范围 |
 | --- | --- |
 | 在线搜索 | 搜索和翻页时向 Mutool 发送平台、关键词和页码，试听或导入时发送曲目 ID 和音质。音频传输失败时尝试备用节点。音频临时保存在内存中。最近搜索可随时清空，退出星奏后自动清除。 |
-| 内置更新 | 仅点击「检查更新」时向 GitHub API 查询本项目最新正式版；下载时连接 GitHub 发布地址。更新包保存在 `%LOCALAPPDATA%\StarKeys\updates`，校验后替换程序目录并保留个人曲谱。不发送曲谱、音频或游戏画面。 |
+| 内置更新 | 仅在手动检查时按需向 GitHub API 查询本项目最新正式版。选择 GitHub 下载时连接其发布地址。更新包保存在 `%LOCALAPPDATA%\StarKeys\updates`，校验后替换程序目录并保留个人曲谱。不发送曲谱、音频或游戏画面。 |
+| Mirror酱更新 | 点击「检查更新」或「Mirror酱更新」时向 Mirror酱 API 查询星奏版本信息，可能发送 CDK 用于身份校验；下载更新包时连接 Mirror酱 或其 CDN。CDK 由 Windows 加密保存在 `%LOCALAPPDATA%\StarKeys\mirrorchyan.cdk`，不写入日志。未配置 CDK 或 Mirror酱 不可用时可使用 GitHub。不发送曲谱、音频或游戏画面。 |
 | 导入与保存 | 读取所选文件，在 `%LOCALAPPDATA%\StarKeys` 保存曲谱和日志，导出到指定位置。 |
 | 音乐地砖 | 读取所选曲谱或 MIDI。试听先在 Windows 临时目录生成 WAV，正常结束或停止时自动清理。按需写入 PNG 或将铺设表复制到剪贴板。地砖页不控制游戏。 |
 | 乐器识别 | 查找游戏窗口，试音和演奏时截取前台游戏窗口底部的音键区域，识别当前乐器。 |

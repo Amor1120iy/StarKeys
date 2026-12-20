@@ -16,7 +16,7 @@ sealed class UpdateException:Exception {
 
 enum UpdatePhase { Downloading,Verifying,Extracting }
 sealed record UpdateProgress(UpdatePhase Phase,long Done,long Total);
-sealed record UpdateInfo(Version Version,string Tag,string Title,string Notes,string ReleaseUrl,string AssetName,long Size,string DownloadUrl,string? Sha256);
+sealed record UpdateInfo(Version Version,string Tag,string Title,string Notes,string ReleaseUrl,string AssetName,long Size,string DownloadUrl,string? Sha256,string Source="GitHub");
 sealed record UpdateCheckResult(Version Current,Version Latest,string Tag,string Title,string Notes,string ReleaseUrl,UpdateInfo? Update);
 sealed record StagedUpdate(string WorkDirectory,string PackageDirectory,string ExecutablePath,UpdateInfo Release);
 
@@ -99,6 +99,7 @@ static class Updater {
        if(hex.Length!=64 || hex.Any(c=>!Uri.IsHexDigit(c)))throw new UpdateException("GitHub 返回的更新包校验值无效，已停止检查。");
        sha256=hex;
      }
+     if(sha256 is null)throw new UpdateException("GitHub 尚未提供更新包校验值，请稍后再试。");
      var info=new UpdateInfo(latest,tag,title,body,releaseUrl,assetName,size,downloadUri.AbsoluteUri,sha256);
      return new UpdateCheckResult(current,latest,tag,title,body,releaseUrl,info);
    }catch(JsonException){throw new UpdateException("GitHub 返回了无法识别的版本信息，请稍后再试。");}
@@ -107,7 +108,7 @@ static class Updater {
  static string Text(JsonElement element,string name)=>element.TryGetProperty(name,out var value) && value.ValueKind==JsonValueKind.String?value.GetString()??"":"";
  static bool Flag(JsonElement element,string name)=>element.TryGetProperty(name,out var value) && value.ValueKind==JsonValueKind.True;
 
- static bool IsHttps(Uri uri)=>uri.IsAbsoluteUri && uri.Scheme==Uri.UriSchemeHttps && string.IsNullOrEmpty(uri.UserInfo);
+ internal static bool IsHttps(Uri uri)=>uri.IsAbsoluteUri && uri.Scheme==Uri.UriSchemeHttps && string.IsNullOrEmpty(uri.UserInfo);
  static bool IsAllowedApiUri(Uri uri)=>IsHttps(uri) && uri.Host.Equals("api.github.com",StringComparison.OrdinalIgnoreCase) && uri.AbsolutePath.Equals("/repos/"+Owner+"/"+Project+"/releases/latest",StringComparison.Ordinal);
  static bool IsAllowedReleasePageUri(Uri uri)=>IsHttps(uri) && uri.Host.Equals("github.com",StringComparison.OrdinalIgnoreCase) && uri.AbsolutePath.StartsWith("/"+Owner+"/"+Project+"/releases/",StringComparison.OrdinalIgnoreCase);
  static bool IsAllowedReleasePage(string value)=>Uri.TryCreate(value,UriKind.Absolute,out var uri) && IsAllowedReleasePageUri(uri);
@@ -119,6 +120,8 @@ static class Updater {
      || uri.Host.Equals("objects.githubusercontent.com",StringComparison.OrdinalIgnoreCase)
      || uri.Host.Equals("github-releases.githubusercontent.com",StringComparison.OrdinalIgnoreCase);
  }
+ internal static bool IsAllowedMirrorDownloadUri(Uri uri)=>IsHttps(uri) && uri.IsDefaultPort
+   && (uri.Host.Equals("mirrorchyan.com",StringComparison.OrdinalIgnoreCase) || uri.Host.EndsWith(".mirrorchyan.com",StringComparison.OrdinalIgnoreCase));
 
  static HttpClient CreateClient(bool api){
    var handler=new SocketsHttpHandler{
@@ -182,45 +185,76 @@ static class Updater {
    HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests=>"GitHub 暂时限制了更新查询，请稍后再试。",
    _=>$"GitHub 返回错误（HTTP {(int)status}），请稍后再试。"
  };
- static string DownloadError(HttpStatusCode status)=>status switch{
-   HttpStatusCode.NotFound=>"更新包已从 GitHub 下架或尚未上传完成，请稍后再试。",
-   HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests=>"GitHub 暂时限制了下载，请稍后再试。",
-   _=>$"GitHub 下载服务返回错误（HTTP {(int)status}），请稍后再试。"
+ static string DownloadError(HttpStatusCode status,string service)=>status switch{
+   HttpStatusCode.NotFound=>$"更新包已从 {service} 下架或尚未上传完成，请稍后再试。",
+   HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests=>$"{service} 暂时限制了下载，请稍后再试。",
+   _=>$"{service} 下载服务返回错误（HTTP {(int)status}），请稍后再试。"
  };
 
- static async Task<byte[]> ReadLimitedAsync(Stream stream,int limit,CancellationToken ct){
+ internal static async Task<byte[]> ReadLimitedAsync(Stream stream,int limit,CancellationToken ct){
    using var memory=new MemoryStream();
    byte[] buffer=new byte[16384];
    int read;
    while((read=await stream.ReadAsync(buffer.AsMemory(),ct).ConfigureAwait(false))>0){
-     if(memory.Length+read>limit)throw new UpdateException("GitHub 返回的版本信息过大，已停止读取。");
+     if(memory.Length+read>limit)throw new UpdateException("更新服务返回的版本信息过大，已停止读取。");
      memory.Write(buffer,0,read);
    }
    return memory.ToArray();
  }
 
- static async Task<HttpResponseMessage> GetDownloadAsync(Uri uri,CancellationToken ct){
+ static async Task<HttpResponseMessage> GetDownloadAsync(UpdateInfo info,CancellationToken ct){
+   Uri uri=new Uri(info.DownloadUrl);
+   bool mirror=info.Source==MirrorChyan.SourceName;
+   string service=mirror?MirrorChyan.SourceName:"GitHub";
    using var headerTimeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
    headerTimeout.CancelAfter(TimeSpan.FromSeconds(25));
    try{
      using var client=CreateClient(false);
-     var response=await SendCheckedAsync(client,uri,HttpCompletionOption.ResponseHeadersRead,IsAllowedDownloadUri,headerTimeout.Token).ConfigureAwait(false);
+     var response=mirror
+       ? await SendMirrorAsync(client,uri,headerTimeout.Token).ConfigureAwait(false)
+       : await SendCheckedAsync(client,uri,HttpCompletionOption.ResponseHeadersRead,IsAllowedDownloadUri,headerTimeout.Token).ConfigureAwait(false);
      if(!response.IsSuccessStatusCode){
-       var code=response.StatusCode;response.Dispose();throw new UpdateException(DownloadError(code));
+       var code=response.StatusCode;
+       string? detail=null;
+       if(mirror)detail=await MirrorChyan.DescribeFailureAsync(response,headerTimeout.Token).ConfigureAwait(false);
+       response.Dispose();
+       throw new UpdateException(detail??DownloadError(code,service));
      }
      return response;
    }catch(OperationCanceledException) when(!ct.IsCancellationRequested){
-     throw new UpdateException("连接 GitHub 下载服务器超时，请检查网络后重试。");
+     throw new UpdateException($"连接 {service} 下载服务器超时，请检查网络后重试。");
    }catch(HttpRequestException ex){
-     throw new UpdateException("无法连接 GitHub 下载服务器，请检查网络后重试。",ex);
+     throw new UpdateException($"无法连接 {service} 下载服务器，请检查网络后重试。",ex);
    }
+ }
+
+ // Mirror酱 的下载链接只在第一跳要求属于 mirrorchyan.com，随后跟随 CDN 的 HTTPS 重定向。
+ static async Task<HttpResponseMessage> SendMirrorAsync(HttpClient client,Uri uri,CancellationToken ct){
+   bool first=true;
+   for(int hop=0;hop<=8;hop++){
+     bool allowed=first?IsAllowedMirrorDownloadUri(uri):IsHttps(uri);
+     if(!allowed)throw new UpdateException("更新地址不是受信任的 Mirror酱 地址，已停止。");
+     first=false;
+     using var request=new HttpRequestMessage(HttpMethod.Get,uri);
+     var response=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,ct).ConfigureAwait(false);
+     int code=(int)response.StatusCode;
+     if(code is 301 or 302 or 303 or 307 or 308){
+       Uri? location=response.Headers.Location;
+       if(location is null){response.Dispose();throw new UpdateException("Mirror酱 返回了不完整的更新跳转，请稍后再试。");}
+       Uri next=location.IsAbsoluteUri?location:new Uri(uri,location);
+       response.Dispose();
+       uri=next;continue;
+     }
+     return response;
+   }
+   throw new UpdateException("更新地址跳转次数过多，已停止。");
  }
 
  static async Task DownloadPackageAsync(UpdateInfo info,string destination,IProgress<UpdateProgress>? progress,CancellationToken ct){
    try{
-     using var response=await GetDownloadAsync(new Uri(info.DownloadUrl),ct).ConfigureAwait(false);
+     using var response=await GetDownloadAsync(info,ct).ConfigureAwait(false);
      long? announced=response.Content.Headers.ContentLength;
-     if(announced is long length && length!=info.Size)throw new UpdateException("GitHub 返回的更新包大小与发布信息不符，已停止下载。");
+     if(announced is long length && length!=info.Size)throw new UpdateException($"{info.Source} 返回的更新包大小与发布信息不符，已停止下载。");
      using var input=await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
      using var output=new FileStream(destination,FileMode.CreateNew,FileAccess.Write,FileShare.None,81920,FileOptions.Asynchronous|FileOptions.SequentialScan);
      byte[] buffer=new byte[81920];
@@ -264,12 +298,13 @@ static class Updater {
    catch(Exception ex){TryDeleteUpdateDirectory(work);throw new UpdateException("准备更新失败："+ex.Message,ex);}
  }
 
- // Checks size, GitHub's SHA-256 digest (when published), ZIP paths and the version inside StarKeys.exe.
+ // Checks size, published SHA-256 digest, ZIP paths and the version inside StarKeys.exe.
  internal static async Task<StagedUpdate> StagePackageAsync(UpdateInfo info,string archive,string workDirectory,IProgress<UpdateProgress>? progress,CancellationToken ct){
    workDirectory=Path.GetFullPath(workDirectory);
    if(!Path.IsPathFullyQualified(archive) || !File.Exists(archive))throw new UpdateException("下载的更新包不存在，请重新检查更新。");
    if(new FileInfo(archive).Length!=info.Size)throw new UpdateException("更新包大小与发布信息不符，已停止安装。");
-   if(info.Sha256 is not null){
+   if(info.Sha256 is null)throw new UpdateException("更新包缺少 SHA-256，已停止安装。");
+   {
      ct.ThrowIfCancellationRequested();progress?.Report(new(UpdatePhase.Verifying,info.Size,info.Size));
      byte[] hash;
      try{
@@ -279,7 +314,6 @@ static class Updater {
      string actual=Convert.ToHexString(hash).ToLowerInvariant();
      if(!string.Equals(actual,info.Sha256,StringComparison.OrdinalIgnoreCase))throw new UpdateException("更新包 SHA-256 校验失败，文件可能不完整或已被替换，已停止安装。");
    }
-   else progress?.Report(new(UpdatePhase.Verifying,info.Size,info.Size));
    ct.ThrowIfCancellationRequested();
    string root=Path.Combine(workDirectory,"extract");
    try{
@@ -304,8 +338,10 @@ static class Updater {
        ct.ThrowIfCancellationRequested();
        if(entry.Length<0 || declared+entry.Length>MaxExtractedBytes)throw new UpdateException("更新包解压后体积异常，已停止安装。");
        declared+=entry.Length;
+       if(((entry.ExternalAttributes>>16)&0xf000)==0xa000 || (entry.ExternalAttributes & (int)FileAttributes.ReparsePoint)!=0)
+         throw new UpdateException("更新包包含链接，已停止安装。");
+       string destination=SafeDestination(root,entry.FullName.TrimEnd('/','\\'));
        if(string.IsNullOrEmpty(entry.Name))continue;
-       string destination=SafeDestination(root,entry.FullName);
        string? parent=Path.GetDirectoryName(destination);
        if(parent is not null)Directory.CreateDirectory(parent);
        using var source=entry.Open();
@@ -319,12 +355,12 @@ static class Updater {
    string exe=executables[0];
    var version=FileVersionInfo.GetVersionInfo(exe);
    var actual=new Version(Math.Max(0,version.FileMajorPart),Math.Max(0,version.FileMinorPart),Math.Max(0,version.FileBuildPart),Math.Max(0,version.FilePrivatePart));
-   if(actual!=Normalize(expected))throw new UpdateException("更新包中的程序版本与 GitHub 发布版本不一致，已停止安装。");
+   if(actual!=Normalize(expected))throw new UpdateException("更新包中的程序版本与发布信息不一致，已停止安装。");
    return exe;
  }
 
  internal static string FormatReleaseNotes(string notes,int limit=1800){
-   if(string.IsNullOrWhiteSpace(notes))return "本次发布暂未填写更新说明，可以前往 GitHub 查看发布页。";
+   if(string.IsNullOrWhiteSpace(notes))return "本次发布暂未填写更新说明，可以前往发布页查看。";
    var kept=new List<string>();
    foreach(string raw in notes.Replace("\r\n","\n").Replace('\r','\n').Split('\n')){
      string line=raw.Trim();

@@ -10,7 +10,7 @@ public partial class Studio {
  IInputElement? previousFocus;
  bool DialogOpen=>Overlay.Visibility==Visibility.Visible;
  static SolidColorBrush Ink(string hex)=>new((Color)ColorConverter.ConvertFromString(hex));
- internal void Prompt(string title,string description,string confirm="知道了",Action? apply=null,string? song=null){
+ internal void Prompt(string title,string description,string confirm="知道了",Action? apply=null,string? song=null,bool mirrorInput=false){
    if(DialogOpen)return;
    previousFocus=Keyboard.FocusedElement;
    decision=apply;
@@ -18,6 +18,14 @@ public partial class Studio {
    DialogTitle.Text=title;Explanation.Text=description;ConfirmChoice.Content=confirm;
    SongName.Text=song??"";
    SongBox.Visibility=removal?Visibility.Visible:Visibility.Collapsed;
+   DialogScroll.ScrollToTop();
+   GithubOnce.Visibility=mirrorInput?Visibility.Visible:Visibility.Collapsed;
+   MirrorBox.Visibility=mirrorInput?Visibility.Visible:Visibility.Collapsed;
+   MirrorLink.Visibility=mirrorInput?Visibility.Visible:Visibility.Collapsed;
+   MirrorSiteLink.NavigateUri=new Uri(MirrorChyan.ProjectUrl);
+   if(mirrorInput){
+     MirrorCdk.Password=dir==Updater.DataDirectory ? MirrorChyan.LoadCdk() : "";
+   }else MirrorCdk.Clear();
    UpdateProgress.Visibility=Visibility.Collapsed;UpdateProgress.Value=0;
    DialogBadge.Background=Ink(removal?"#FFF0F0":"#E9F1FF");
    DialogSymbol.Stroke=ConfirmChoice.Background=Ink(removal?"#CE3E4C":"#235FED");
@@ -26,10 +34,11 @@ public partial class Studio {
      "M 12,2 A 10,10 0 1 1 11.99,2 M 12,10 V 17 M 12,6 V 7");
    CancelChoice.Visibility=apply==null?Visibility.Collapsed:Visibility.Visible;
    Workspace.IsEnabled=false;Overlay.Visibility=Visibility.Visible;
-   (apply==null?ConfirmChoice:CancelChoice).Focus();
+   if(mirrorInput)MirrorCdk.Focus();else if(apply==null)ConfirmChoice.Focus();else CancelChoice.Focus();
  }
  void Dismiss(object sender,RoutedEventArgs e){
    try{updateJob?.Cancel();}catch(ObjectDisposedException){}
+   if(sender!=ConfirmChoice)MirrorCdk.Clear();
    decision=null;Overlay.Visibility=Visibility.Collapsed;Workspace.IsEnabled=true;
    if(previousFocus!=null)Keyboard.Focus(previousFocus);
    previousFocus=null;
