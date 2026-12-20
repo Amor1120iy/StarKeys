@@ -34,7 +34,20 @@ static class MirrorChecks {
        Require(!error.Ok && !error.Message.Contains(sample) && error.IsCdkIssue==(code<8000 || code==8009),"error "+code);
      }
      log.Add("Version, query, CDK errors, full archive, HTTPS and digest checks OK");
-     var ui=new Studio(tmp.FullName);
+     int githubCalls=0,mirrorCalls=0;
+     string? submitted=null;
+     MirrorCheckResult? response=empty;
+     var ui=new Studio(tmp.FullName){
+       QueryGithub=(version,ct)=>{
+         githubCalls++;
+         return Task.FromResult(new UpdateCheckResult(version,version,"v1.12.0","","","",null));
+       },
+       QueryMirror=(key,ct)=>{
+         submitted=key;
+         mirrorCalls++;
+         return Task.FromResult(response??throw new UpdateException("连接 Mirror酱 超时"));
+       }
+     };
      var view=(FrameworkElement)ui.Content;
      void Render(string name,int width,int height){
        var sz=new Size(width,height);
@@ -48,7 +61,8 @@ static class MirrorChecks {
        png.Save(file);
      }
      void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-     Click(ui.MirrorNav);
+     Render("sidebar",1160,754);
+     Click(ui.MirrorCdkNav);
      Require(ui.MirrorSiteLink.NavigateUri.AbsoluteUri==MirrorChyan.ProjectUrl && ui.MirrorCdk.Password=="","mirror page");
      Render("mirror",1160,754);
      Render("mirror-small",1044,670);
@@ -56,8 +70,42 @@ static class MirrorChecks {
      Click(ui.CancelChoice);
      Require(ui.MirrorCdk.Password.Length==0 && ui.Workspace.IsEnabled,"cancel");
      ui.Prompt("测试","检查普通对话框");
-     Require(ui.MirrorLink.Visibility==Visibility.Collapsed && ui.GithubOnce.Visibility==Visibility.Collapsed,"dialog reset");
+     Require(ui.MirrorLink.Visibility==Visibility.Collapsed,"dialog reset");
      log.Add("WPF settings, project URL, password clearing, dialog reset OK");
+     Click(ui.ConfirmChoice);
+     void Probe(MirrorCheckResult? result,string key,string expected){
+       int before=mirrorCalls;
+       response=result;
+       Click(ui.MirrorCdkNav);
+       if(key.Length==0)Click(ui.ClearMirrorKey);
+       else ui.MirrorCdk.Password=key;
+       Click(ui.ConfirmChoice);
+       Require(ui.Workspace.IsEnabled && ui.MirrorCdk.Password.Length==0 && mirrorCalls==before && githubCalls==0,"save without network");
+       Require(MirrorChyan.LoadCdk(Path.Combine(tmp.FullName,"mirrorchyan.cdk"))==key,"saved key");
+       Click(ui.MirrorNav);
+       Require(ui.MirrorBox.Visibility==Visibility.Collapsed,"one-click check without settings");
+       Require(githubCalls==0 && mirrorCalls==before+1 && submitted==key,"mirror channel isolation");
+       Require(ui.Explanation.Text.Contains(expected) && !ui.Explanation.Text.Contains("GitHub"),"Mirror result: "+ui.Explanation.Text);
+       if(before==0)Render("mirror-result",1160,754);
+       if(ui.ConfirmChoice.Content is "修改 CDK" or "填写 CDK"){
+         Click(ui.ConfirmChoice);
+         Require(ui.MirrorBox.Visibility==Visibility.Visible && mirrorCalls==before+1,"edit key from result");
+       }
+       if(ui.CancelChoice.Visibility==Visibility.Visible)Click(ui.CancelChoice);else Click(ui.ConfirmChoice);
+     }
+     Probe(empty,sample,"Mirror酱 暂无");
+     Probe(empty with{Latest=Updater.Current},"","最新正式版");
+     Probe(Parse(link,digest),"","填写有效 CDK");
+     Probe(Parse(link,""),sample,"完整包");
+     Probe(MirrorChyan.Parse("""{"code":7002}"""),sample,"CDK 错误");
+     Probe(MirrorChyan.Parse("""{"code":8001}"""),sample,"暂无可用");
+     Probe(null,sample,"超时");
+     Probe(Parse(link,digest),sample,"由 Mirror酱 提供下载");
+     int beforeGit=mirrorCalls;
+     Click(ui.UpdateNav);
+     Require(mirrorCalls==beforeGit && githubCalls==1 && ui.Explanation.Text.Contains("GitHub"),"GitHub isolation");
+     Click(ui.ConfirmChoice);
+     log.Add($"Save and clear offline, direct update buttons passed: {mirrorCalls} Mirror checks without GitHub, {githubCalls} independent GitHub check with saved test CDK.");
      MirrorChyan.SaveCdk(sample,cdk);
      Require(MirrorChyan.LoadCdk(cdk)==sample && !File.ReadAllText(cdk).Contains(sample),"CDK encryption");
      MirrorChyan.SaveCdk("",cdk);

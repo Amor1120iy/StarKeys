@@ -79,7 +79,7 @@ static class MirrorChyan {
      string body=Encoding.UTF8.GetString(bytes);
      MirrorCheckResult result=Parse(body);
      if(!response.IsSuccessStatusCode && result.Ok)
-       return Failure((int)response.StatusCode,$"Mirror酱 服务返回错误（HTTP {(int)response.StatusCode}），请稍后再试或改用 GitHub 更新。");
+       return Failure((int)response.StatusCode,$"Mirror酱 服务返回错误（HTTP {(int)response.StatusCode}），请稍后再试。");
      return result;
    }catch(OperationCanceledException) when(!ct.IsCancellationRequested){
      throw new UpdateException("连接 Mirror酱 超时，请检查网络后重试。");
@@ -146,16 +146,16 @@ static class MirrorChyan {
  static string Text(JsonElement element,string name)=>element.TryGetProperty(name,out var value) && value.ValueKind==JsonValueKind.String?value.GetString()??"":"";
 
  internal static string Describe(int code)=>code switch{
-   1001=>"Mirror酱 请求参数不正确，请稍后再试或改用 GitHub 更新。",
-   7001=>"Mirror酱 CDK 已过期，请更换或续费 CDK，或改用 GitHub 更新。",
-   7002=>"Mirror酱 CDK 错误，请检查输入并重新填写，或改用 GitHub 更新。",
-   7003=>"Mirror酱 CDK 今日下载次数已达上限，请明日再试或改用 GitHub 更新。",
+   1001=>"Mirror酱 请求参数不正确，请稍后再试。",
+   7001=>"Mirror酱 CDK 已过期，请更换或续费 CDK。",
+   7002=>"Mirror酱 CDK 错误，请检查输入并重新填写。",
+   7003=>"Mirror酱 CDK 今日下载次数已达上限，请明日再试。",
    7004=>"Mirror酱 CDK 类型与星奏不匹配，请使用适用于本应用的 CDK。",
    7005=>"Mirror酱 CDK 已被封禁，请联系 Mirror酱 用户售后。",
-   8001=>"当前平台暂无可用的 Mirror酱 更新资源，请改用 GitHub 更新。",
-   8002 or 8003 or 8004=>"Mirror酱 请求参数不正确，请改用 GitHub 更新。",
-   8009=>"该 CDK 仅用于流程测试，不支持实际下载，请改用正式 CDK 或 GitHub 更新。",
-   <0=>"Mirror酱 服务出现异常，请稍后再试或改用 GitHub 更新。",
-   _=>$"Mirror酱 返回错误（{code}），请稍后再试或改用 GitHub 更新。"
+   8001=>"当前平台暂无可用的 Mirror酱 更新资源，请稍后再试。",
+   8002 or 8003 or 8004=>"Mirror酱 请求参数不正确，请稍后再试。",
+   8009=>"该 CDK 仅用于流程测试，不支持实际下载，请改用正式 CDK。",
+   <0=>"Mirror酱 服务出现异常，请稍后再试。",
+   _=>$"Mirror酱 返回错误（{code}），请稍后再试。"
  };
 }

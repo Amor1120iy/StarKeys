@@ -19,12 +19,11 @@ public partial class Studio {
    SongName.Text=song??"";
    SongBox.Visibility=removal?Visibility.Visible:Visibility.Collapsed;
    DialogScroll.ScrollToTop();
-   GithubOnce.Visibility=mirrorInput?Visibility.Visible:Visibility.Collapsed;
    MirrorBox.Visibility=mirrorInput?Visibility.Visible:Visibility.Collapsed;
    MirrorLink.Visibility=mirrorInput?Visibility.Visible:Visibility.Collapsed;
    MirrorSiteLink.NavigateUri=new Uri(MirrorChyan.ProjectUrl);
    if(mirrorInput){
-     MirrorCdk.Password=dir==Updater.DataDirectory ? MirrorChyan.LoadCdk() : "";
+     MirrorCdk.Password=MirrorChyan.LoadCdk(MirrorKeyFile);
    }else MirrorCdk.Clear();
    UpdateProgress.Visibility=Visibility.Collapsed;UpdateProgress.Value=0;
    DialogBadge.Background=Ink(removal?"#FFF0F0":"#E9F1FF");

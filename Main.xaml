@@ -191,11 +191,14 @@
             </Button>
             </StackPanel>
           </StackPanel>
-          <Button Name="UpdateNav" DockPanel.Dock="Bottom" Click="CheckForUpdates" Style="{StaticResource Tool}" AutomationProperties.Name="检查更新" ToolTip="查询正式版，有可用 CDK 时优先使用 Mirror酱">
-            <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M10,2 V13 M6,9 L10,13 L14,9 M3,15 V18 H17 V15"/><TextBlock Name="UpdateLabel">检查更新</TextBlock></StackPanel>
+          <Button Name="UpdateNav" DockPanel.Dock="Bottom" Click="CheckForUpdates" Style="{StaticResource Tool}" AutomationProperties.Name="GitHub 更新" ToolTip="仅从 GitHub 检查并下载正式版">
+            <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M10,2 V13 M6,9 L10,13 L14,9 M3,15 V18 H17 V15"/><TextBlock Name="UpdateLabel">GitHub 更新</TextBlock></StackPanel>
           </Button>
-          <Button Name="MirrorNav" DockPanel.Dock="Bottom" Click="OpenMirror" Style="{StaticResource Tool}" AutomationProperties.Name="Mirror酱更新" ToolTip="设置 Mirror酱 CDK 并检查更新">
-            <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M2,11 L11,1 L10,8 H18 L8,19 L9,11 Z"/><TextBlock>Mirror酱更新</TextBlock></StackPanel>
+          <Button Name="MirrorNav" DockPanel.Dock="Bottom" Click="CheckMirrorUpdates" Style="{StaticResource Tool}" AutomationProperties.Name="Mirror酱更新" ToolTip="直接检查 Mirror酱 正式版，下载时使用已保存的 CDK">
+            <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M2,11 L11,1 L10,8 H18 L8,19 L9,11 Z"/><TextBlock Name="MirrorLabel">Mirror酱更新</TextBlock></StackPanel>
+          </Button>
+          <Button Name="MirrorCdkNav" DockPanel.Dock="Bottom" Click="OpenMirrorSettings" Style="{StaticResource Tool}" AutomationProperties.Name="Mirror酱 CDK" ToolTip="设置或移除 Mirror酱 CDK">
+            <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M11,12 A5.5,5.5 0 1 0 8,9 L1,16 V19 H5 V16 H8 V15 Z M14,6 A1,1 0 1 1 14,5.99"/><TextBlock>Mirror酱 CDK</TextBlock></StackPanel>
           </Button>
           <Button DockPanel.Dock="Bottom" Click="Help" Style="{StaticResource Tool}" AutomationProperties.Name="使用说明">
             <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M9,1 A8,8 0 1,1 8.99,1 M6.5,6.5 C6.5,3.5 12,3.5 12,6.5 Q12,8 10,9 Q9,9.5 9,11 M9,13.4 V13.6"/><TextBlock>使用说明</TextBlock></StackPanel>
@@ -425,7 +428,10 @@
    <Border Name="MirrorBox" Visibility="Collapsed" Background="#F2F6FC" CornerRadius="10" Padding="14,10" Margin="0,18,0,0">
     <StackPanel>
      <TextBlock Text="Mirror酱 CDK  ·  可选" Foreground="#495F7E" FontSize="12" Margin="0,0,0,6"/>
-     <PasswordBox Name="MirrorCdk" MaxLength="256" MinHeight="36" Padding="8,5" BorderBrush="#D9E2F1" BorderThickness="1" Background="White" FontSize="14" AutomationProperties.Name="Mirror酱 CDK" ToolTip="由当前 Windows 账户加密保存"/>
+     <DockPanel>
+      <Button Name="ClearMirrorKey" DockPanel.Dock="Right" Click="ClearMirrorCdk" Margin="8,0,0,0" Padding="10,5" ToolTip="清空后点击保存即可移除 CDK">清空</Button>
+      <PasswordBox Name="MirrorCdk" MaxLength="256" MinHeight="36" Padding="8,5" BorderBrush="#D9E2F1" BorderThickness="1" Background="White" FontSize="14" AutomationProperties.Name="Mirror酱 CDK" ToolTip="由当前 Windows 账户加密保存"/>
+     </DockPanel>
     </StackPanel>
    </Border>
    <TextBlock Name="MirrorLink" Visibility="Collapsed" Margin="0,12,0,0" TextWrapping="Wrap" Foreground="#495F7E">
@@ -436,7 +442,6 @@
    </ScrollViewer>
    <ProgressBar Name="UpdateProgress" Visibility="Collapsed" Height="5" Margin="0,18,0,0"/>
    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,24,0,0">
-    <Button Name="GithubOnce" Click="GithubOnly" Visibility="Collapsed" Padding="9,5" Margin="0,0,10,0" ToolTip="不保存本次输入，直接查询 GitHub">仅查 GitHub</Button>
     <Button Name="CancelChoice" MinWidth="88" Click="Dismiss" Margin="0,0,10,0">取消</Button>
     <Button Name="ConfirmChoice" MinWidth="104" Click="Accept" Foreground="White" FontWeight="SemiBold"/>
    </StackPanel>

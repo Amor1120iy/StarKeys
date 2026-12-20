@@ -4,7 +4,10 @@ using System.Windows.Controls;
 
 public partial class Studio {
  CancellationTokenSource? updateJob;
- StagedUpdate? readyUpdate;
+ readonly Dictionary<string,StagedUpdate> readyUpdates=new();
+ internal Func<string,CancellationToken,Task<MirrorCheckResult>> QueryMirror {get;init;}=MirrorChyan.CheckAsync;
+ internal Func<Version,CancellationToken,Task<UpdateCheckResult>> QueryGithub {get;init;}=Updater.CheckAsync;
+ string MirrorKeyFile=>Path.Combine(dir,"mirrorchyan.cdk");
  bool updateLaunching;
 
  internal void HandleStartupUpdate(string[] args){
@@ -29,6 +32,7 @@ public partial class Studio {
  void SetUpdateControls(bool enabled){
    UpdateNav.IsEnabled=enabled;
    MirrorNav.IsEnabled=enabled;
+   MirrorCdkNav.IsEnabled=enabled;
  }
 
  void ShowUpdateDialog(string title,string description,string confirm,Action? apply){
@@ -41,31 +45,56 @@ public partial class Studio {
    }else Prompt(title,description,confirm,apply);
  }
 
- async void CheckForUpdates(object sender,RoutedEventArgs e)=>await RunUpdateCheck();
-
- void OpenMirror(object sender,RoutedEventArgs e){
-   if(job!=null){Say("当前任务结束后再设置 Mirror酱");return;}
-   if(updateJob!=null || updateLaunching || DialogOpen)return;
-   Prompt("Mirror酱更新",
-     $"当前版本 v{Updater.CurrentText}  ·  Windows x64\n\n填写 CDK 后优先使用 Mirror酱 加速下载，留空则从 GitHub 下载。清空后保存可移除已存的 CDK。\n\nCDK 由当前 Windows 账户加密保存，仅提交给 Mirror酱。获取下载链接会消耗当日额度。",
-     "保存并检查更新",ApplyMirrorSettings,mirrorInput:true);
+ async void CheckForUpdates(object sender,RoutedEventArgs e){
+   if(!CanCheck("GitHub"))return;
+   await RunUpdateCheck("GitHub",CheckGithubAsync);
  }
 
- void GithubOnly(object sender,RoutedEventArgs e){
-   Dismiss(sender,e);
-   _=RunUpdateCheck(githubOnly:true);
+ bool CanCheck(string source){
+   if(job!=null){Say("当前任务结束后再检查更新");return false;}
+   if(updateJob!=null || updateLaunching || DialogOpen)return false;
+   if(!readyUpdates.TryGetValue(source,out var staged))return true;
+   if(File.Exists(staged.ExecutablePath) && Directory.Exists(staged.PackageDirectory)){
+     ShowReadyUpdate(staged);return false;
+   }
+   ForgetUpdate(source);
+   return true;
+ }
+
+ void ForgetUpdate(string source){
+   readyUpdates.Remove(source);
+   if(source==MirrorChyan.SourceName)MirrorLabel.Text="Mirror酱更新";
+   else UpdateLabel.Text="GitHub 更新";
+ }
+
+ async void CheckMirrorUpdates(object sender,RoutedEventArgs e){
+   if(!CanCheck(MirrorChyan.SourceName))return;
+   string cdk=MirrorChyan.LoadCdk(MirrorKeyFile);
+   await RunUpdateCheck(MirrorChyan.SourceName,ct=>CheckMirrorAsync(cdk,ct));
+ }
+
+ void OpenMirrorSettings(object sender,RoutedEventArgs e){
+   if(job!=null){Say("当前任务结束后再设置 CDK");return;}
+   if(updateJob!=null || updateLaunching || DialogOpen)return;
+   Prompt("Mirror酱 CDK",
+     "保存后，点击左侧「Mirror酱更新」即可直接查版本。留空也能查询，下载需要有效 CDK。\n\nCDK 由当前 Windows 账户加密保存。点击「清空」后保存即可移除。获取下载链接会消耗当日额度。",
+     "保存",ApplyMirrorSettings,mirrorInput:true);
+ }
+
+ void ClearMirrorCdk(object sender,RoutedEventArgs e){
+   MirrorCdk.Clear();
+   MirrorCdk.Focus();
  }
 
  void ApplyMirrorSettings(){
-   string cdk=MirrorCdk.Password;
+   string cdk=MirrorCdk.Password.Trim();
    MirrorCdk.Clear();
-   try{MirrorChyan.SaveCdk(cdk);}
+   try{MirrorChyan.SaveCdk(cdk,MirrorKeyFile);}
    catch(Exception ex){
      Prompt("无法保存 CDK",UpdateError(ex)+"\n\n当前设置未改变。","知道了");
      return;
    }
-   Say(cdk.Trim().Length>0?"已保存 Mirror酱 CDK":"已清除 Mirror酱 CDK");
-   _=RunUpdateCheck();
+   Say(cdk.Length==0?"已清除 Mirror酱 CDK":"已保存 Mirror酱 CDK，点击「Mirror酱更新」即可查版本");
  }
 
  void OpenMirrorSite(object sender,System.Windows.Navigation.RequestNavigateEventArgs e){
@@ -74,107 +103,67 @@ public partial class Studio {
    e.Handled=true;
  }
 
- async Task RunUpdateCheck(bool githubOnly=false){
-   if(job!=null){Say("当前任务结束后再检查更新");return;}
-   if(updateJob!=null || updateLaunching)return;
-   if(readyUpdate is { } ready && File.Exists(ready.ExecutablePath) && Directory.Exists(ready.PackageDirectory)){ShowReadyUpdate(ready);return;}
-   if(readyUpdate is not null){readyUpdate=null;UpdateLabel.Text="检查更新";}
+ async Task RunUpdateCheck(string source,Func<CancellationToken,Task> check){
    using var cts=new CancellationTokenSource();
    updateJob=cts;
    SetUpdateControls(false);
-   Say("正在检查更新");
+   Say($"正在检查 {source} 更新");
+   Prompt(source+" 更新",$"正在查询 {source} 最新正式版…\n\n当前版本 v{Updater.CurrentText}","取消");
    try{
-     if(githubOnly)await CheckGithubAsync(cts);
-     else await CheckMirrorFirstAsync(cts);
-   }catch(OperationCanceledException){if(ReferenceEquals(updateJob,cts))updateJob=null;}
+     await check(cts.Token);
+   }catch(OperationCanceledException) when(cts.IsCancellationRequested){}
    catch(Exception ex){
-     if(!ReferenceEquals(updateJob,cts) || cts.IsCancellationRequested)return;
-     if(DialogOpen)Dismiss(this,new RoutedEventArgs());
+     if(cts.IsCancellationRequested)return;
      string message=UpdateError(ex);
-     Say("检查更新失败："+message.Replace('\n',' '));
-     ShowGithubFailure("无法检查更新",message);
+     Say(source+" 检查失败："+message.Replace('\n',' '));
+     if(source==MirrorChyan.SourceName)ShowUpdateDialog("Mirror酱 检查失败",message,"好的",null);
+     else {
+       Dismiss(this,new RoutedEventArgs());
+       ShowGithubFailure("GitHub 检查失败",message);
+     }
    }finally{
-     if(ReferenceEquals(updateJob,cts))updateJob=null;
+     updateJob=null;
      SetUpdateControls(true);
    }
  }
 
  void ShowGithubFailure(string title,string message){
    Prompt(title,message+"\n\n可前往 Mirror酱 下载星奏，或输入 CDK 使用应用内加速。当前程序未改动。",
-     "设置 Mirror酱",()=>OpenMirror(this,new RoutedEventArgs()));
+     "设置 CDK",()=>OpenMirrorSettings(this,new RoutedEventArgs()));
    MirrorLink.Visibility=Visibility.Visible;
  }
 
- async Task CheckGithubAsync(CancellationTokenSource cts){
-   string text=$"正在连接 GitHub，查询星奏的最新正式版…\n\n当前版本 v{Updater.CurrentText}";
-   if(DialogOpen)ShowUpdateDialog("检查更新",text,"取消",null);
-   else Prompt("检查更新",text,"取消");
-   Say("正在检查 GitHub 更新");
-   var result=await Updater.CheckAsync(Updater.Current,cts.Token);
-   if(!ReferenceEquals(updateJob,cts) || cts.IsCancellationRequested)return;
+ async Task CheckGithubAsync(CancellationToken ct){
+   var result=await QueryGithub(Updater.Current,ct);
+   ct.ThrowIfCancellationRequested();
    if(result.Update is { } info)ShowUpdateFound(info);
    else ShowUpToDate(result.Latest,"GitHub");
  }
 
- async Task CheckMirrorFirstAsync(CancellationTokenSource cts){
-   string cdk=MirrorChyan.LoadCdk();
-   bool hasCdk=cdk.Length>0;
-   Say("正在检查 Mirror酱 更新");
-   Prompt("检查更新",$"正在查询星奏的最新正式版…\n\n当前版本 v{Updater.CurrentText}"+(hasCdk?"\n已配置 Mirror酱 CDK":"\n未配置 Mirror酱 CDK，下载将使用 GitHub"),"取消");
-   MirrorCheckResult? mirror=null;
-   string? mirrorError=null;
-   try{mirror=await MirrorChyan.CheckAsync(cdk,cts.Token);}
-   catch(UpdateException ex){mirrorError=ex.Message;}
-   if(!ReferenceEquals(updateJob,cts) || cts.IsCancellationRequested)return;
-   bool cdkProblem=mirror?.IsCdkIssue==true;
-   if(mirror is not null && !mirror.Ok){
-     mirrorError=mirror.Message;
-     Updater.Log($"Mirror酱 检查失败：code={mirror.Code} {mirror.Message}");
-     mirror=null;
-   }
-   if(mirror is not null){
-     Version latest=mirror.Latest;
-     if(latest<=Updater.Current){
-       // A newly published GitHub Release may not have synced to the mirror yet.
-       try{await CheckGithubAsync(cts);}
-       catch(UpdateException){
-         if(!cts.IsCancellationRequested)
-           ShowUpdateDialog("检查更新",$"Mirror酱 暂无比 v{Updater.CurrentText} 更新的正式版。GitHub 暂时无法连接。","好的",null);
-       }
-       return;
-     }
-     if(hasCdk && mirror.HasDownload){ShowUpdateFound(BuildMirrorUpdate(mirror));return;}
-     string version=Updater.FormatVersion(latest);
-     string reason=!hasCdk?"未填写 CDK":"未取得可验证的完整包";
-     ShowUpdateDialog($"发现新版本 v{version}",reason+"，正在查询 GitHub 下载地址…","取消",null);
-     UpdateCheckResult gh;
-     try{gh=await Updater.CheckAsync(Updater.Current,cts.Token);}
-     catch(UpdateException ex){
-       if(!cts.IsCancellationRequested)ShowGithubFailure($"发现新版本 v{version}",ex.Message);
-       return;
-     }
-     if(cts.IsCancellationRequested)return;
-     if(gh.Update is { } info && info.Version>=latest){
-       if(info.Version==latest && string.IsNullOrWhiteSpace(info.Notes))info=info with{Notes=mirror.Notes};
-       ShowUpdateFound(info);
-     }else ShowGithubFailure($"发现新版本 v{version}","GitHub 暂未提供对应的更新包。");
+ async Task CheckMirrorAsync(string cdk,CancellationToken ct){
+   var mirror=await QueryMirror(cdk,ct);
+   ct.ThrowIfCancellationRequested();
+   if(!mirror.Ok){
+     Say($"Mirror酱 检查失败（{mirror.Code}）");
+     if(mirror.IsCdkIssue)
+       ShowUpdateDialog("Mirror酱 CDK 不可用",mirror.Message,"修改 CDK",()=>OpenMirrorSettings(this,new RoutedEventArgs()));
+     else ShowUpdateDialog("Mirror酱 检查失败",mirror.Message,"好的",null);
      return;
    }
-   if(mirrorError is not null){
-     Updater.Log("Mirror酱 不可用："+mirrorError);
-     Say("Mirror酱 不可用："+mirrorError.Replace('\n',' '));
-     if(cdkProblem){
-       ShowUpdateDialog("Mirror酱 不可用",mirrorError+"\n\n可以改用 GitHub 检查更新，或点击「取消」后打开左下角「Mirror酱更新」重新填写 CDK。","改用 GitHub 更新",()=>{_=RunUpdateCheck(githubOnly:true);});
-       return;
-     }
-   }
-   await CheckGithubAsync(cts);
+   if(mirror.Latest<=Updater.Current){ShowUpToDate(mirror.Latest,MirrorChyan.SourceName);return;}
+   if(cdk.Length>0 && mirror.HasDownload){ShowUpdateFound(BuildMirrorUpdate(mirror));return;}
+   string version=Updater.FormatVersion(mirror.Latest);
+   string reason=cdk.Length==0?"填写有效 CDK 后即可从 Mirror酱 下载。":"Mirror酱 暂未提供可校验的完整包，请稍后重试。";
+   Say($"Mirror酱 发现新版本 v{version}");
+   ShowUpdateDialog($"发现新版本 v{version}",reason+"\n\n"+Updater.FormatReleaseNotes(mirror.Notes),
+     cdk.Length==0?"填写 CDK":"好的",cdk.Length==0?()=>OpenMirrorSettings(this,new RoutedEventArgs()):null);
+   MirrorLink.Visibility=Visibility.Visible;
  }
 
  static UpdateInfo BuildMirrorUpdate(MirrorCheckResult mirror){
    string version=Updater.FormatVersion(mirror.Latest);
    string tag="v"+version;
-   return new UpdateInfo(mirror.Latest,tag,"星奏 v"+version,mirror.Notes,Updater.ReleasesPage+"/tag/"+Uri.EscapeDataString(tag),"StarKeys-"+tag+"-win-x64.zip",mirror.Size!.Value,mirror.DownloadUrl!,mirror.Sha256,MirrorChyan.SourceName);
+   return new UpdateInfo(mirror.Latest,tag,"星奏 v"+version,mirror.Notes,MirrorChyan.ProjectUrl,"StarKeys-"+tag+"-win-x64.zip",mirror.Size!.Value,mirror.DownloadUrl!,mirror.Sha256,MirrorChyan.SourceName);
  }
 
  static string UpdateError(Exception ex)=>ex is UpdateException?ex.Message:"更新时出现意外问题，请稍后重试。";
@@ -189,19 +178,21 @@ public partial class Studio {
  void ShowUpToDate(Version latest,string source){
    string current=Updater.FormatVersion(Updater.Current),newest=Updater.FormatVersion(latest);
    string text=latest==Updater.Current
-     ?$"当前版本 v{current} 已是{source}上最新的正式版，无需更新。"
-     :$"当前版本 v{current} 比{source}上最新的正式版 v{newest} 还要新，无需更新。";
-   ShowUpdateDialog("已是最新版本",text+"\n\n以后想检查新版本，点击左下角的「检查更新」即可。","好的",null);
+     ?$"当前版本 v{current} 已是 {source} 上的最新正式版。"
+     :$"{source} 暂无比 v{current} 更新的版本。";
+   Say(text);
+   ShowUpdateDialog("无需更新",text,"好的",null);
  }
 
  void ShowUpdateFound(UpdateInfo info){
+   Say($"{info.Source} 发现新版本 v{Updater.FormatVersion(info.Version)}");
    string notes=Updater.FormatReleaseNotes(info.Notes);
    string via=info.Source==MirrorChyan.SourceName?"由 Mirror酱 提供下载":"由 GitHub 发布";
    string text=$"当前版本 v{Updater.CurrentText}  →  最新正式版 v{Updater.FormatVersion(info.Version)}\n"
      +$"{info.Title}\n更新包 {FormatSize(info.Size)} · {via}\n\n{notes}\n\n"
      +"下载完成后会自动校验 SHA-256 并解压；只有点击「立即更新」才会替换当前程序。";
    ShowUpdateDialog($"发现新版本 v{Updater.FormatVersion(info.Version)}",text,"下载并更新",()=>BeginDownload(info));
-   MirrorLink.Visibility=Visibility.Visible;
+   if(info.Source==MirrorChyan.SourceName)MirrorLink.Visibility=Visibility.Visible;
  }
 
  async void BeginDownload(UpdateInfo info){
@@ -218,7 +209,9 @@ public partial class Studio {
    try{
      var staged=await Updater.PrepareUpdateAsync(info,progress,cts.Token);
      if(!ReferenceEquals(updateJob,cts) || cts.IsCancellationRequested){Updater.TryDeleteUpdateDirectory(staged.WorkDirectory);return;}
-     updateJob=null;readyUpdate=staged;UpdateLabel.Text="安装更新";
+     updateJob=null;readyUpdates[info.Source]=staged;
+     if(info.Source==MirrorChyan.SourceName)MirrorLabel.Text="安装 · Mirror酱";
+     else UpdateLabel.Text="安装 · GitHub";
      if(DialogOpen)Dismiss(this,new RoutedEventArgs());
      Say("更新包已校验并解压，等待重启安装");
      ShowReadyUpdate(staged);
@@ -230,7 +223,7 @@ public partial class Studio {
      string message=UpdateError(ex);
      Say("下载更新失败："+message.Replace('\n',' '));
      if(info.Source==MirrorChyan.SourceName)
-       Prompt("Mirror酱 下载未完成",message+"\n\n可重新检查以获取新链接，或改用 GitHub。","改用 GitHub",()=>{_=RunUpdateCheck(githubOnly:true);});
+       Prompt("Mirror酱 下载未完成",message+"\n\n请重新检查以获取新的下载链接。","好的");
      else ShowGithubFailure("更新未完成",message);
    }finally{
      if(ReferenceEquals(updateJob,cts))updateJob=null;
@@ -253,7 +246,7 @@ public partial class Studio {
 
  void ShowReadyUpdate(StagedUpdate staged){
    string version=Updater.FormatVersion(staged.Release.Version);
-   string text=$"星奏 v{version} 已下载并通过校验。\n\n"
+   string text=$"星奏 v{version} 已从 {staged.Release.Source} 下载并通过校验。\n\n"
      +"点击「立即更新」后，星奏会自动关闭，替换程序目录中的文件，然后重新打开新版本。\n\n"
      +"个人曲谱保存在单独的 %LOCALAPPDATA%\\StarKeys 目录，不会被替换。重启会结束正在进行的试听；音乐地砖的未导出编辑不会保留。";
    Prompt("更新已就绪",text,"立即更新",()=>InstallUpdate(staged));
@@ -262,12 +255,12 @@ public partial class Studio {
  void InstallUpdate(StagedUpdate staged){
    if(updateLaunching)return;
    if(job!=null){
-     Prompt("暂时无法更新","请先停止当前任务，再重新点击「检查更新」安装已下载的版本。","知道了");
+     Prompt("暂时无法更新","请先停止当前任务，再点击对应的更新入口安装已下载的版本。","知道了");
      return;
    }
    if(!File.Exists(staged.ExecutablePath) || !Directory.Exists(staged.PackageDirectory)){
-     readyUpdate=null;UpdateLabel.Text="检查更新";
-     Prompt("更新文件已不存在","已下载的更新文件已被清理，请重新点击「检查更新」下载。","知道了");
+     ForgetUpdate(staged.Release.Source);
+     Prompt("更新文件已不存在","已下载的更新文件已被清理，请重新检查并下载。","知道了");
      return;
    }
    try{

@@ -375,7 +375,7 @@ static class Updater {
      else kept.Add(line);
    }
    string text=string.Join("\n",kept).Trim();
-   if(text.Length==0)return "本次发布说明主要包含图片，可以前往 GitHub 查看发布页。";
+   if(text.Length==0)return "本次发布说明主要包含图片，请查看发布页。";
    return text.Length<=limit?text:text[..limit].TrimEnd()+"\n…（完整说明请见 GitHub 发布页）";
  }
 
