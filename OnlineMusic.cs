@@ -91,7 +91,7 @@ static class OnlineMusic {
  static async Task<HttpResponseMessage> Get(Uri uri,long? offset,CancellationToken ct){
    for(int hop=0;hop<5;hop++){
      using var request=new HttpRequestMessage(HttpMethod.Get,uri);
-     request.Headers.UserAgent.ParseAdd("StarKeys/1.10.2");
+     request.Headers.UserAgent.ParseAdd("StarKeys/"+Updater.CurrentText);
      request.Headers.Referrer=Referer;
      if(offset!=null)request.Headers.Range=new(offset,offset+4*1024*1024-1);
      var response=await Client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,ct).ConfigureAwait(false);
