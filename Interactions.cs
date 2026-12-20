@@ -18,6 +18,7 @@ public partial class Studio {
    DialogTitle.Text=title;Explanation.Text=description;ConfirmChoice.Content=confirm;
    SongName.Text=song??"";
    SongBox.Visibility=removal?Visibility.Visible:Visibility.Collapsed;
+   UpdateProgress.Visibility=Visibility.Collapsed;UpdateProgress.Value=0;
    DialogBadge.Background=Ink(removal?"#FFF0F0":"#E9F1FF");
    DialogSymbol.Stroke=ConfirmChoice.Background=Ink(removal?"#CE3E4C":"#235FED");
    DialogSymbol.Data=Geometry.Parse(removal?
@@ -28,6 +29,7 @@ public partial class Studio {
    (apply==null?ConfirmChoice:CancelChoice).Focus();
  }
  void Dismiss(object sender,RoutedEventArgs e){
+   try{updateJob?.Cancel();}catch(ObjectDisposedException){}
    decision=null;Overlay.Visibility=Visibility.Collapsed;Workspace.IsEnabled=true;
    if(previousFocus!=null)Keyboard.Focus(previousFocus);
    previousFocus=null;
@@ -113,6 +115,4 @@ public partial class Studio {
    if(paths.Count>0)Dispatcher.BeginInvoke(()=>ImportDrop(paths.ToArray()));
  }
 }
-
-
 

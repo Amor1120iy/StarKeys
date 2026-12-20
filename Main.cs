@@ -10,6 +10,7 @@ using Microsoft.Win32;
 public partial class Studio:Window {
  [STAThread] public static void Main(string[] args){
 
+   if(args.Length==5 && args[0]=="--apply-update"){Environment.ExitCode=UpdateInstaller.Apply(args[1],args[2],args[3],args[4]);return;}
    if(args.Length==3 && args[0]=="--perform" && Guid.TryParseExact(args[1],"N",out var channelId) && int.TryParse(args[2],out int parent)){
      Performer.Serve(channelId,parent).GetAwaiter().GetResult();return;
    }
@@ -32,6 +33,7 @@ public partial class Studio:Window {
    if(args.Length>=3 && args[0]=="--check"){Checks.Run(args);return;}
    if(!args.Contains("--desktop") && DesktopLaunch.Elevated() && DesktopLaunch.Open(MusicFiles(args)))return;
    var studio=new Studio();
+   studio.HandleStartupUpdate(args);
    var paths=MusicFiles(args);
    if(paths.Length>0)studio.Loaded+=(_,_)=>studio.Dispatcher.BeginInvoke(()=>studio.ImportDrop(paths));
    app.Run(studio);
@@ -95,7 +97,8 @@ public partial class Studio:Window {
      }catch{Say("曲谱读取失败 "+Path.GetFileName(path));}
    }catch(Exception e){Say(e.Message);}
    Library.SelectedIndex=0;Refresh(this,new());
-   Say(DesktopLaunch.Elevated()?"管理员窗口 · 建议用普通权限启动":"星奏 1.10.2 · 可拖入音频或 MIDI");
+   Say(DesktopLaunch.Elevated()?"管理员窗口 · 建议用普通权限启动":$"星奏 {Updater.CurrentText} · 可拖入音频或 MIDI");
+   Updater.CleanupStaleInBackground();
  }
  void Say(string s){
    try{File.AppendAllText(Path.Combine(dir,"run.log"),$"{DateTime.Now:MM-dd HH:mm:ss} {s}\n");}catch{}
