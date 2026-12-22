@@ -78,4 +78,8 @@
 
 安装 .NET 8 SDK 后，在项目目录执行 `dotnet run --project StarKeys.csproj -c Release`。构建时自动还原 [NAudio](NAudio-LICENSE.txt) 依赖。
 
-界面交互参考 [MaaPetit](https://github.com/architect9331/MaaPetit)。八音地砖色卡、步速和格数选项参考 [PetitPlanet-Midi](https://github.com/Ryuz1nc/PetitPlanet-Midi)，附 [MIT 许可](PetitPlanet-Midi-LICENSE.txt)。
+## 许可
+
+星奏以 GNU Affero General Public License v3.0（AGPL-3.0-only）发布，完整条款见 [LICENSE](LICENSE)。
+
+随附第三方组件保留各自许可：[NAudio](NAudio-LICENSE.txt)、[PetitPlanet-Midi](PetitPlanet-Midi-LICENSE.txt)（MIT）。界面交互参考 [MaaPetit](https://github.com/architect9331/MaaPetit)；八音地砖色卡、步速和格数选项参考 [PetitPlanet-Midi](https://github.com/Ryuz1nc/PetitPlanet-Midi)。
