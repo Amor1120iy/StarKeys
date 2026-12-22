@@ -71,6 +71,7 @@
             </StackPanel>
             <TextBlock Style="{StaticResource Caption}">曲谱</TextBlock>
             <ComboBox Name="SourceBox" AutomationProperties.Name="选择地砖曲谱" ToolTip="{Binding SelectedItem,RelativeSource={RelativeSource Self}}"/>
+            <Button Name="DeleteScore" Style="{StaticResource Mini}" Content="删除曲子" Margin="8,0,0,0" ToolTip="移除所选曲子；内置曲谱不可删除" AutomationProperties.Name="删除所选曲子"/>
           </DockPanel>
           <DockPanel Margin="0,11,0,0">
             <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">

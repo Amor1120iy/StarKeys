@@ -14,6 +14,43 @@ static class TileChecks {
         return [.. "MThd"u8,0,0,0,6,0,1,0,2,0,96,.. "MTrk"u8,0,0,0,(byte)tempo.Length,..tempo,
             .. "MTrk"u8,0,0,0,(byte)notes.Length,..notes];
     }
+    static byte[] V(int value){
+        var bytes=new List<byte>{(byte)(value&127)};
+        for(value>>=7;value>0;value>>=7)bytes.Insert(0,(byte)((value&127)|128));
+        return [..bytes];
+    }
+    static byte[] TrackOf(params (long Tick,byte[] Data)[] events){
+        var data=new List<byte>();long last=0;
+        foreach(var e in events.OrderBy(e=>e.Tick)){
+            data.AddRange(V((int)(e.Tick-last)));data.AddRange(e.Data);last=e.Tick;
+        }
+        data.AddRange([0,255,47,0]);
+        return [.."MTrk"u8,(byte)(data.Count>>24),(byte)(data.Count>>16),(byte)(data.Count>>8),(byte)data.Count,..data];
+    }
+    static byte[] Tempo(int micros)=>[255,81,3,(byte)(micros>>16),(byte)(micros>>8),(byte)micros];
+    static byte[] On(int channel,int pitch,int velocity)=>[(byte)(0x90|channel),(byte)pitch,(byte)velocity];
+    static byte[] Off(int channel,int pitch)=>[(byte)(0x80|channel),(byte)pitch,0];
+    static byte[] PlaybackMidi(){
+        // G 大调旋律 + G–C–D–G 伴奏 + 鼓轨；前两拍 120 BPM，后两拍 60 BPM。
+        const int ppq=480;
+        byte[] tempo=TrackOf((0L,Tempo(500000)),(1920L,Tempo(1000000)));
+        int[] melody=[67,69,71,72,74,76,78,79];
+        var melodyEvents=new List<(long Tick,byte[] Data)>();
+        for(int i=0;i<melody.Length;i++){
+            melodyEvents.Add((i*480L,On(0,melody[i],90)));
+            melodyEvents.Add((i*480L+400,Off(0,melody[i])));
+        }
+        byte[] lead=TrackOf(melodyEvents.ToArray());
+        int[][] chords=[[55,59,62],[60,64,67],[62,66,69],[55,59,62]];
+        var chordEvents=new List<(long Tick,byte[] Data)>();
+        for(int i=0;i<chords.Length;i++)foreach(int pitch in chords[i]){
+            chordEvents.Add((i*960L,On(1,pitch,80)));
+            chordEvents.Add((i*960L+900,Off(1,pitch)));
+        }
+        byte[] harmony=TrackOf(chordEvents.ToArray());
+        byte[] drums=TrackOf((0L,On(9,36,110)),(120L,Off(9,36)),(480L,On(9,38,100)),(600L,Off(9,38)));
+        return [.."MThd"u8,0,0,0,6,0,1,0,4,(byte)(ppq>>8),(byte)(ppq&255),..tempo,..lead,..harmony,..drums];
+    }
     static void CheckRests(List<string> log) {
         // Include an empty start, adjacent notes, a half-cell rest, stacked and staggered
         // notes, and a long rest. Each slot is half a brick.
@@ -85,6 +122,27 @@ static class TileChecks {
             try{TileMidi.Parse(bytes[..i],"截断");throw new Exception("accepted incomplete MIDI");}
             catch(InvalidDataException){}
         }
+        var playback=MidiPlayback.Parse(PlaybackMidi(),"MIDI 自动演奏测试");
+        Require(playback.Midi && playback.Arranged && playback.Bpm is double mainBpm && Math.Abs(mainBpm-120)<.01,"MIDI playback metadata");
+        Require(string.Join(",",playback.Melody.Select(n=>n.Key))=="0,1,2,3,4,5,6,0","MIDI melody transposition: "+string.Join(",",playback.Melody.Select(n=>n.Key)));
+        Require(Math.Abs(playback.Melody[0].Ms)<2 && Math.Abs(playback.Melody[0].Length-417)<=2,"MIDI first note duration");
+        Require(Math.Abs(playback.Melody[4].Ms-2000)<=2 && Math.Abs(playback.Melody[4].Length-833)<=2,"MIDI tempo change timing");
+        string chordKeys=string.Join(",",playback.Chords.Select(n=>n.Key));
+        Require(chordKeys=="0,3,4,0","MIDI chord progression: "+chordKeys);
+        Require(playback.Chords.Zip(playback.Chords.Skip(1)).All(p=>p.First.Ms+p.First.Length<=p.Second.Ms),"MIDI chords overlap");
+        using(var midiAudio=Duet.Render(playback,1,default))Require(midiAudio.Length>1000,"MIDI duet render");
+        string midiJson=System.Text.Json.JsonSerializer.Serialize(playback);
+        Require(midiJson.Contains("\"Midi\":true") && System.Text.Json.JsonSerializer.Deserialize<Song>(midiJson)!.Midi,"MIDI saved flag");
+        string legacyJson=System.Text.Json.JsonSerializer.Serialize(new Song("旧曲谱",playback.Melody,playback.Chords));
+        Require(!legacyJson.Contains("\"Midi\""),"legacy score JSON changed");
+        var dangling=MidiPlayback.Parse(Midi(),"未写松键");
+        Require(dangling.Melody.Length>0 && dangling.Chords.Length>0,"MIDI dangling notes");
+        byte[] playbackBytes=PlaybackMidi();
+        for(int i=0;i<playbackBytes.Length;i++){
+            try{MidiPlayback.Parse(playbackBytes[..i],"截断");throw new Exception("accepted incomplete playback MIDI");}
+            catch(InvalidDataException){}
+        }
+        log.Add("MIDI auto-play: key transposition, tempo map, note durations, chord Viterbi, dangling notes, render and truncation OK");
         var config=new TileConfig(Dual:true,PerBeat:2.5,Transpose:0);
         var plan=Tiles.Build(source,config);
         var excerpt=Tiles.Build(TileScore.From(Duet.Reference),new TileConfig(Dual:true,End:8));
@@ -168,6 +226,10 @@ static class TileChecks {
                     b.IsChecked=b.IsChecked!=true;
                     b.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
                 }
+                async Task Ready(){
+                    using var timeout=new CancellationTokenSource(8000);
+                    while(!ui.Add.IsEnabled)await Task.Delay(20,timeout.Token);
+                }
                 ui.Measure(new Size(1160,754));ui.Arrange(new Rect(0,0,1160,754));ui.UpdateLayout();
                 Click(ui.TileNav);
                 Render("tile-home");
@@ -246,10 +308,32 @@ static class TileChecks {
                 Require(ui.Library.Items.Count==2 && ui.Library.SelectedIndex==0 && ui.PlayerPage.Visibility==Visibility.Visible,"player library isolation");
                 string midi=Path.Combine(temp.FullName,"八音音阶.MID");
                 File.WriteAllBytes(midi,Midi());
-                ui.ImportDrop([midi,midi]);
-                using var timeout=new CancellationTokenSource(8000);
-                while(!ui.Add.IsEnabled)await Task.Delay(20,timeout.Token);
-                Require(tiles.Visibility==Visibility.Visible && tiles.Plan.Source.Midi && tiles.SourceBox.Items.Count==3 && ui.Library.Items.Count==2,"MIDI import");
+                string midi2=Path.Combine(temp.FullName,"八音音阶2.MID");
+                File.WriteAllBytes(midi2,Midi());
+                ui.ImportDrop([midi,midi2]);
+                await Ready();
+                Require(tiles.Visibility!=Visibility.Visible && ui.PlayerPage.Visibility==Visibility.Visible && ui.Library.Items.Count==4,"MIDI import from library creates scores");
+                var firstMidi=(Song)ui.Library.Items[2];
+                var secondMidi=(Song)ui.Library.Items[3];
+                Require(firstMidi.Midi && secondMidi.Midi && secondMidi.Name=="八音音阶2" && firstMidi.Melody.Length>0 && firstMidi.Chords.Length>0,"MIDI auto-play score saved");
+                Require(ReferenceEquals(ui.Library.SelectedItem,secondMidi) && ui.Summary.Text.Contains("MIDI 自动演奏") && ui.Delete.IsEnabled,"MIDI player selection");
+                Require(File.Exists(Path.Combine(temp.FullName,firstMidi.Name+".json")) && File.Exists(Path.Combine(temp.FullName,secondMidi.Name+".json")),"MIDI score files");
+                Click(ui.TileNav);
+                Require(tiles.Visibility==Visibility.Visible && tiles.SourceBox.Items.Count==4 && ReferenceEquals(tiles.SourceBox.SelectedItem,secondMidi),"library scores visible in tiles");
+                ui.ImportDrop([midi]);
+                await Ready();
+                Require(tiles.Visibility==Visibility.Visible && tiles.Plan!.Source.Midi && tiles.SourceBox.Items.Count==5 && ui.Library.Items.Count==4,"MIDI import while tiles visible");
+                Require(tiles.DeleteScore.IsEnabled && tiles.DeleteScore.Content as string=="删除曲子","tile MIDI delete enabled");
+                ui.ImportDrop([midi]);
+                await Ready();
+                Require(tiles.Visibility==Visibility.Visible && tiles.Plan!.Source.Midi && tiles.SourceBox.Items.Count==6 && tiles.SourceBox.SelectedItem is TileScore,"duplicate tile MIDI import");
+                var deletedTile=tiles.SelectedScore;
+                Click(tiles.DeleteScore);Click(ui.ConfirmChoice);
+                var remainingTile=tiles.SourceBox.Items.Cast<object>().OfType<TileScore>().SingleOrDefault();
+                Require(tiles.SourceBox.Items.Count==5 && File.Exists(midi) && remainingTile!=null &&
+                    !ReferenceEquals(remainingTile,deletedTile),"delete one duplicate tile MIDI");
+                tiles.SourceBox.SelectedItem=remainingTile;
+                Require(tiles.Plan!.Source.Midi && tiles.DeleteScore.IsEnabled,"remaining duplicate tile MIDI selected");
                 Switch(tiles.Dual);
                 Render("tile-midi-min",1044,670);
                 Require(tiles.Board.ActualHeight>102,"MIDI minimum size");
@@ -257,13 +341,33 @@ static class TileChecks {
                 Click(tiles.Octave);
                 Require(tiles.Plan.Config.High-tiles.Plan.Config.Low==12,"octave range");
                 Render("tile-midi");
+                Require(tiles.DeleteScore.Content as string=="删除曲子","tile MIDI delete label");
+                Click(tiles.DeleteScore);
+                Require(ui.DialogTitle.Text=="移除这份地砖曲谱？" && ui.ConfirmChoice.Content as string=="移除曲子","tile MIDI delete dialog");
+                Click(ui.CancelChoice);
+                Require(tiles.SourceBox.Items.Count==5 && tiles.Plan!.Source.Midi,"tile MIDI delete cancel");
+                Click(tiles.DeleteScore);Click(ui.ConfirmChoice);
+                Require(tiles.SourceBox.Items.Count==4 && ui.Library.Items.Count==4 && File.Exists(midi) && !tiles.DeleteScore.IsEnabled,"tile MIDI delete confirm");
+                tiles.SourceBox.SelectedItem=secondMidi;
+                Require(tiles.DeleteScore.IsEnabled && tiles.Plan!.Source.Name==secondMidi.Name,"saved score selected in tiles");
+                Click(tiles.DeleteScore);
+                Require(ui.DialogTitle.Text=="从曲库移除这份曲谱？","saved score delete dialog from tiles");
+                Click(ui.ConfirmChoice);
+                Require(ui.Library.Items.Count==3 && tiles.SourceBox.Items.Count==3 && !File.Exists(Path.Combine(temp.FullName,secondMidi.Name+".json")) && File.Exists(midi),"saved score removed from library and tiles");
+                Require(ReferenceEquals(tiles.SourceBox.SelectedItem,ui.Library.Items[0]) && !tiles.DeleteScore.IsEnabled,"builtin selected after delete");
+                tiles.SourceBox.SelectedItem=ui.Library.Items[1];
+                Require(!tiles.DeleteScore.IsEnabled,"builtin score protected in tiles");
+                tiles.SourceBox.SelectedItem=firstMidi;
+                Require(tiles.DeleteScore.IsEnabled,"remaining saved score deletable");
+                Click(tiles.DeleteScore);Click(ui.ConfirmChoice);
+                Require(ui.Library.Items.Count==2 && tiles.SourceBox.Items.Count==2 && ReferenceEquals(ui.Library.SelectedItem,ui.Library.Items[0]) && !tiles.DeleteScore.IsEnabled,"delete non-selected saved score from tiles");
                 ui.ImportDrop([Path.GetFullPath("octave.wav")]);
-                while(!ui.Add.IsEnabled)await Task.Delay(20,timeout.Token);
+                await Ready();
                 Require(tiles.Visibility==Visibility.Visible && ui.Library.Items.Count==3 &&
                     tiles.Plan.Source.Name=="octave" && tiles.Plan.Bricks.Last().Key==7,"audio import directly to tiles");
                 Require(Studio.MusicFiles([midi,Path.ChangeExtension(midi,".midi")]).Length==2,"MIDI filters");
                 Click(ui.HomeNav);
-                log.Add("Two builtins, PNG export, clip, navigation, undo/redo and drag-drop passed.");
+                log.Add("Two builtins, PNG export, clip, navigation, undo/redo, MIDI auto-play import, tile score deletion and drag-drop passed.");
                 log.Add("PASS");
             } catch(Exception e) {log.Add(e.ToString());Environment.ExitCode=1;}
             finally { File.WriteAllLines("tile-checks.log",log);loop.Continue=false; }

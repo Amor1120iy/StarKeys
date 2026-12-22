@@ -11,6 +11,7 @@ public partial class TileStudio : UserControl {
     sealed record Snapshot(TilePlan Plan, int Slot=0, int Lane=0, bool Edited=false);
     enum PreviewState { Idle, Preparing, Playing, Paused }
     readonly List<TileScore> midis = [];
+    readonly List<object> sources = [];
     readonly Dictionary<object,Snapshot> drafts = new(ReferenceEqualityComparer.Instance);
     readonly List<Snapshot> undo=[], redo=[];
     readonly List<TextBlock> stock=[];
@@ -25,9 +26,12 @@ public partial class TileStudio : UserControl {
     int origin;
     int[] tracks=[];
     double[] densities=[];
+    int protectedCount;
     internal event Action? ImportRequested;
+    internal event Action? DeleteRequested;
     internal event Action<string>? StatusChanged;
     internal TilePlan? Plan => plan;
+    internal object? SelectedScore => current;
     internal double PreviewVolume {
         get=>VolumeSlider.Value/100;
         set=>VolumeSlider.Value=100*value;
@@ -64,6 +68,7 @@ public partial class TileStudio : UserControl {
         ImportButton.Click+=(_,_)=>{Stop();ImportRequested?.Invoke();};
         CopyButton.Click+=(_,_)=>Copy();
         ExportButton.Click+=(_,_)=>Export();
+        DeleteScore.Click+=(_,_)=>{Stop();DeleteRequested?.Invoke();};
         ZoomIn.Click+=(_,_)=>Zoom(1);ZoomOut.Click+=(_,_)=>Zoom(-1);
         Play.Click+=(_,_)=>TogglePlay();
         FromHere.Click+=(_,_)=>Begin(Board.Slot);
@@ -112,27 +117,60 @@ public partial class TileStudio : UserControl {
     }
     int Step=>plan?.Config.Step??1;
 
-    internal void LoadSongs(IEnumerable<Song> library,Song? selected,IEnumerable<TileScore>? additions=null) {
+    internal void LoadSongs(IEnumerable<Song> library,Song? selected,IEnumerable<TileScore>? additions=null,int protectedCount=0) {
         Stop();
         updating=true;
-        var songs=library.Cast<object>().ToList();
+        sources.Clear();
+        sources.AddRange(library.Cast<object>());
+        this.protectedCount=protectedCount;
         object? target=current;
         if(!ReferenceEquals(selected,lastLibrary) || target==null || additions!=null)target=selected;
         lastLibrary=selected;
         if(additions!=null)foreach(var midi in additions){midis.Add(midi);target=midi;}
-        songs.AddRange(midis);
-        foreach(var key in drafts.Keys.Where(k=>!songs.Contains(k)).ToArray())drafts.Remove(key);
-        if(target==null || !songs.Contains(target))target=songs.FirstOrDefault();
-        SourceBox.ItemsSource=songs;
+        sources.AddRange(midis);
+        foreach(var key in drafts.Keys.Where(k=>!sources.Any(x=>ReferenceEquals(x,k))).ToArray())drafts.Remove(key);
+        if(target==null || !sources.Any(x=>ReferenceEquals(x,target)))target=sources.FirstOrDefault();
+        SourceBox.ItemsSource=null;
+        SourceBox.ItemsSource=sources;
         SourceBox.SelectedItem=target;
         updating=false;
         if(!ReferenceEquals(target,current))SelectSource();
-        else if(plan!=null)UpdateInfo();
+        else { if(plan!=null)UpdateInfo(); UpdateDeleteButton(); }
+    }
+    internal void RemoveMidi(TileScore midi) {
+        int index=midis.FindIndex(x=>ReferenceEquals(x,midi));
+        if(index<0)return;
+        midis.RemoveAt(index);
+        if(ReferenceEquals(current,midi)) {
+            Stop();
+            current=null;
+            plan=null;
+            Board.InvalidateVisual();
+            LoadSongs(sources.OfType<Song>().ToList(),null,null,protectedCount);
+            return;
+        }
+        sources.RemoveAll(x=>ReferenceEquals(x,midi));
+        updating=true;
+        SourceBox.ItemsSource=null;
+        SourceBox.ItemsSource=sources;
+        SourceBox.SelectedItem=current;
+        updating=false;
+        UpdateDeleteButton();
+    }
+    void UpdateDeleteButton() {
+        if(DeleteScore==null)return;
+        int index=current is Song s ? sources.FindIndex(x=>ReferenceEquals(x,s)) : -1;
+        bool can=current is TileScore || index>=protectedCount;
+        DeleteScore.IsEnabled=can;
+        DeleteScore.ToolTip=current==null ? "请先选择曲谱" : can
+            ? (current is TileScore ? "从本次音乐地砖列表移除所选 MIDI，原文件保留" : "从曲库和音乐地砖移除所选曲谱，原文件保留")
+            : "内置曲谱不可删除";
     }
     void SelectSource() {
         Stop();
-        if(current!=null && plan!=null && SourceBox.Items.Contains(current))drafts[current]=Capture();
+        if(current!=null && plan!=null && SourceBox.Items.Cast<object>().Any(x=>ReferenceEquals(x,current)))drafts[current]=Capture();
         current=SourceBox.SelectedItem;
+        UpdateDeleteButton();
         undo.Clear();redo.Clear();
         if(current==null)return;
         var score=current is TileScore midi ? midi : TileScore.From((Song)current);

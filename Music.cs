@@ -15,6 +15,8 @@ record Song(string Name, Note[] Melody,Note[] Chords){
  public int[]? HighDo { get; init; }
  public double? Bpm { get; init; }
  public bool Arranged { get; init; }
+ [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+ public bool Midi { get; init; }
  public override string ToString()=>Name;
  public Note[] Track(int mode)=>mode==1?Chords:Melody;
 }

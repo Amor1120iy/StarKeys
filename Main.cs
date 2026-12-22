@@ -54,6 +54,7 @@ public partial class Studio:Window {
    if(libraryPath!=null)dir=libraryPath;
    InitializeComponent();
    TilePage.ImportRequested+=()=>Import(this,new());
+   TilePage.DeleteRequested+=RemoveTileScore;
    TilePage.StatusChanged+=text=>{if(Tiling)Status.Text=text;};
    Search.ImportRequested+=AnalyzeOnline;
    OnlineSource.SelectionChanged+=(_,_)=>Search.ChangeSource(OnlineSource.SelectedIndex==1?"tencent":"netease");
@@ -123,7 +124,8 @@ public partial class Studio:Window {
    if(Current is not Song s)return;
    TitleText.Text=s.Name;var a=s.Track(Bank);
    Summary.Text=$"{TimeSpan.FromMilliseconds(a[^1].Ms+a[^1].Length):mm\\:ss}    ·    旋律  {s.Melody.Length} 音    ·    和弦  {s.Chords.Length} 组";
-   if(s.Arranged)Summary.Text+=s.Bpm is double bpm?$"    ·    {bpm:0.#} BPM    已规整":"    ·    自由节拍    已规整";
+   if(s.Midi)Summary.Text+=s.Bpm is double midiBpm?$"    ·    {midiBpm:0.#} BPM    MIDI 自动演奏":"    ·    MIDI 自动演奏";
+   else if(s.Arranged)Summary.Text+=s.Bpm is double bpm?$"    ·    {bpm:0.#} BPM    已规整":"    ·    自由节拍    已规整";
    Delete.IsEnabled=Library.SelectedIndex>=builtinCount;
    Pads.Children.Clear();pads.Clear();
    for(int i=0;i<7;i++){
@@ -254,7 +256,7 @@ public partial class Studio:Window {
  }
  void Import(object sender,RoutedEventArgs e){
    if(Searching)Search.Stop();
-   var d=new OpenFileDialog{Multiselect=true,Filter="音乐、MIDI 和视频|*.wav;*.mp3;*.m4a;*.flac;*.mp4;*.aac;*.wma;*.mid;*.midi|地砖 MIDI|*.mid;*.midi"};
+   var d=new OpenFileDialog{Multiselect=true,Filter="音乐、MIDI 和视频|*.wav;*.mp3;*.m4a;*.flac;*.mp4;*.aac;*.wma;*.mid;*.midi|MIDI 自动演奏 / 地砖|*.mid;*.midi"};
    if(d.ShowDialog(this)==true)Analyze(d.FileNames);
  }
  void SaveScore(Song s){
@@ -263,7 +265,7 @@ public partial class Studio:Window {
      s=s with{Name=original+" ("+(serial++)+")"};
    using(var file=new FileStream(FileFor(s),FileMode.CreateNew,FileAccess.Write))JsonSerializer.Serialize(file,s);
    Library.Items.Add(s);Library.SelectedItem=s;Library.ScrollIntoView(s);
-   Say("已保存双轨曲谱 · "+s.Name+(s.Arranged?"（已规整）":""));
+   Say((s.Midi?"已保存 MIDI 自动演奏曲谱 · ":"已保存双轨曲谱 · ")+s.Name+(s.Arranged&&!s.Midi?"（已规整）":""));
  }
  void AnalyzeOnline(OnlineAudio audio){
    if(job!=null || !Searching || !audio.Track.CanImport)return;
@@ -293,7 +295,13 @@ public partial class Studio:Window {
        Say($"正在识谱 {index+1}/{files.Length} · "+Path.GetFileName(f));Bar.Value=0;
        try{
          if(TileMidi.IsMidi(f)){
-           midis.Add(await Task.Run(()=>TileMidi.Read(f,ct),ct));
+           if(returnToTiles){
+             midis.Add(await Task.Run(()=>TileMidi.Read(f,ct),ct));
+           }else{
+             var midiSong=await Task.Run(()=>MidiPlayback.Read(f,ct),ct);
+             ct.ThrowIfCancellationRequested();
+             SaveScore(midiSong);
+           }
            imported++;Bar.Value=100;continue;
          }
          if(autoArrange && await Task.Run(()=>Duet.IsReferenceFile(f),ct)){
@@ -312,12 +320,32 @@ public partial class Studio:Window {
    });
  }
  void Remove(object sender,RoutedEventArgs e){
-   if(Current is not Song s || Library.SelectedIndex<builtinCount || job!=null)return;
-   Prompt("移除这份曲谱？","仅从星奏曲库中移除这份曲谱，原音频文件会保留。","移除曲谱",()=>{
-     try{
-       File.Delete(FileFor(s));Library.SelectedIndex=0;Library.Items.Remove(s);Say("已移除曲谱 · "+s.Name);
-     }catch(Exception err){Prompt("移除失败",err.Message);}
-   },s.Name);
+   if(Current is Song s)RemoveSong(s);
+ }
+ void RemoveSong(Song s,bool fromTiles=false){
+   int index=Enumerable.Range(0,Library.Items.Count).FirstOrDefault(i=>ReferenceEquals(Library.Items[i],s),-1);
+   if(job!=null || index<builtinCount)return;
+   Prompt(fromTiles?"从曲库移除这份曲谱？":"移除这份曲谱？",
+     fromTiles?"仅从星奏曲库和音乐地砖中移除这份曲谱，原始音频或 MIDI 文件会保留。":"仅从星奏曲库中移除这份曲谱，原音频或 MIDI 文件会保留。",
+     "移除曲谱",()=>{
+       try{
+         File.Delete(FileFor(s));
+         int selected=Library.SelectedIndex;
+         Library.Items.RemoveAt(index);
+         if(Library.Items.Count>0){
+           if(selected==index)Library.SelectedIndex=0;
+           else if(selected>index)Library.SelectedIndex=selected-1;
+         }
+         if(Tiling)TilePage.LoadSongs(Library.Items.Cast<Song>(),Current,null,builtinCount);
+         Say("已移除曲谱 · "+s.Name);
+       }catch(Exception err){Prompt("移除失败",err.Message);}
+     },s.Name);
+ }
+ void RemoveTileScore(){
+   if(job!=null)return;
+   if(TilePage.SelectedScore is TileScore midi){
+     Prompt("移除这份地砖曲谱？","仅从本次音乐地砖列表移除这份 MIDI，原始 MIDI 文件不会删除。","移除曲子",()=>TilePage.RemoveMidi(midi),midi.Name);
+   }else if(TilePage.SelectedScore is Song song)RemoveSong(song,true);
  }
  void Export(object sender,RoutedEventArgs e){
    if(Current is not Song s || job!=null)return;
@@ -350,7 +378,7 @@ public partial class Studio:Window {
    TilePage.Visibility=Visibility.Visible;
    HomeNav.Tag=OnlineNav.Tag=null;TileNav.Tag="current";
    Status.Text="音乐地砖";
-   TilePage.LoadSongs(Library.Items.Cast<Song>(),Current,additions);
+   TilePage.LoadSongs(Library.Items.Cast<Song>(),Current,additions,builtinCount);
    TilePage.Board.Focus();
  }
  void LeaveTiles(){
@@ -389,7 +417,7 @@ public partial class Studio:Window {
  void Help(object sender,RoutedEventArgs e){
    if(Tiling){
      TilePage.Stop();
-     Prompt("音乐地砖","选择曲库里的歌，或拖入 MIDI、音频。设置走路或跑步，每拍格数会自动匹配速度。起止时间用秒，结束留空为曲末。MIDI 可选音轨和音域。\n\n从 0 格开始照图手动铺设，左边缘对准刻度。每块砖宽 1 格，半格模式可移动 0.5 格。双排时沿接缝移动。点击音砖试音，点空位后按 1–8 放置，8 为高音 Do。方向键选格，Alt + 左右键移动，Delete 删除。\n\n按空格试听，F10 停止。Ctrl + Z / Y 撤销或重做。MIDI 和编辑只在本次运行保留，退出前请导出蓝图或复制铺设表。");
+     Prompt("音乐地砖","选择曲库里的歌，或拖入 MIDI、音频。设置走路或跑步，每拍格数会自动匹配速度。起止时间用秒，结束留空为曲末。MIDI 可选音轨和音域。\n\n曲谱右侧的「删除曲子」可移除导入的 MIDI 或已保存曲谱，原始文件保留，内置曲谱不可删除。\n\n从 0 格开始照图手动铺设，左边缘对准刻度。每块砖宽 1 格，半格模式可移动 0.5 格。双排时沿接缝移动。点击音砖试音，点空位后按 1–8 放置，8 为高音 Do。方向键选格，Alt + 左右键移动，Delete 删除。\n\n按空格试听，F10 停止。Ctrl + Z / Y 撤销或重做。MIDI 和编辑只在本次运行保留，退出前请导出蓝图或复制铺设表。");
      return;
    }
    if(Searching){
@@ -397,6 +425,6 @@ public partial class Studio:Window {
      Prompt("在线搜索","输入歌名或歌手，按回车搜索。点击「试听」播放原曲，可暂停或拖动进度条。按 F10 停止，Esc 取消当前操作或返回曲库。\n\n点击「导入识谱」即可把旋律和和弦加入「我的曲谱」。只处理你有权使用的完整音频，最长 15 分钟、最大 96 MB。若没有公开音源，可换个版本或从右上角导入本地文件。\n\n在顶部选择网易云音乐或 QQ 音乐和音质。搜索词和歌曲 ID 会发给 Mutool，播放时显示实际音质。在线音频只在内存中临时使用，退出星奏后最近搜索会清空。");
      return;
    }
-   Prompt("使用说明","1. 请先在游戏中拿起乐器，直到出现七个音键。将音乐或含音轨的 MP4 拖入窗口，或点击导入区选择文件，默认自动规整旋律与和弦。关闭「导入时自动规整」可使用旧版识谱。\n2. 选择曲谱后点击「试听」。关闭「双声部合奏」可以单独听旋律或和弦。\n3. 先点游戏试音，确认 A 键亮起后点击开始任务或按 F9。保持游戏前台，F10 停止。\n\n推荐 16:9 窗口、默认界面缩放。自动识谱会折叠八度并简化半音，复杂混音可能有误。\n请先确认游戏允许使用按键自动化。");
+   Prompt("使用说明","1. 请先在游戏中拿起乐器，直到出现七个音键。将音乐或含音轨的 MP4 拖入窗口，或点击导入区选择文件，默认自动规整旋律与和弦。关闭「导入时自动规整」可使用旧版识谱。\n2. 在曲库页面导入 MIDI 会自动改编为七声音阶旋律和七组和弦，保存到「我的曲谱」后即可直接试听或自动演奏；也可以把 MIDI 拖入音乐地砖。曲库或音乐地砖里都能移除自己保存的曲谱，原文件保留。\n3. 选择曲谱后点击「试听」。关闭「双声部合奏」可以单独听旋律或和弦。\n4. 先点游戏试音，确认 A 键亮起后点击开始任务或按 F9。保持游戏前台，F10 停止。\n\n推荐 16:9 窗口、默认界面缩放。自动识谱会折叠八度并简化半音，复杂混音可能有误。MIDI 自动演奏适合单旋律或主旋律清晰的曲子，复调和节奏会被压缩到七个音键。\n请先确认游戏允许使用按键自动化。");
  }
 }
